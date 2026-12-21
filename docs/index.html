@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>DriveTimeMap</title>
+    <meta
+      name="description"
+      content="See everywhere you can reach by car within a chosen driving time."
+    />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./css/app.css" />
+  </head>
+  <body>
+    <div class="app">
+      <aside class="panel">
+        <div class="brand">
+          <img src="./favicon.svg" alt="" />
+          <div>
+            <h1>DriveTimeMap</h1>
+            <p>Reachable area by car</p>
+          </div>
+        </div>
+
+        <p class="lede">
+          Choose a starting point and a driving time. The highlighted perimeter follows the road
+          network in every direction.
+        </p>
+
+        <section class="card">
+          <label for="search">Starting place or address</label>
+          <form id="search-form" class="search-row">
+            <input
+              id="search"
+              type="search"
+              name="search"
+              placeholder="Place or address"
+              autocomplete="street-address"
+            />
+            <button class="secondary" type="submit">Search</button>
+          </form>
+          <div class="actions">
+            <button id="locate" class="secondary" type="button">Use my location</button>
+            <button id="clear" class="secondary" type="button">Clear</button>
+          </div>
+          <p class="hint">Or click or tap the map to set the start.</p>
+        </section>
+
+        <section class="card">
+          <label for="hours">Driving time</label>
+          <div class="time-row hours-row">
+            <input id="hours" type="number" min="0" max="10" step="1" value="0" />
+            <span>hours</span>
+            <input id="minutes" type="number" min="0" max="59" step="1" value="15" />
+            <span>minutes</span>
+          </div>
+          <input id="minutes-range" type="range" min="5" max="600" step="5" value="15" />
+          <p class="hint">From 5 minutes to 10 hours. Default is 15 minutes. Times over 1 hour use sampled road drive times.</p>
+          <button id="compute" class="primary" type="button">Show reachable area</button>
+        </section>
+
+        <div id="status" class="status" data-kind="empty" role="status" aria-live="polite">
+          Choose a starting point to see how far you can drive.
+        </div>
+
+        <div class="legend">
+          <span class="swatch" aria-hidden="true"></span>
+          <span>Area reachable within the chosen driving time</span>
+        </div>
+
+        <p id="attribution" class="attribution">
+          Map data © Google. Drive-time area © OpenStreetMap contributors, routed by Valhalla.
+        </p>
+
+        <button id="open-keys" class="ghost" type="button">Map key settings</button>
+      </aside>
+
+      <main class="map-wrap">
+        <div id="map" aria-label="Google Map"></div>
+        <div id="map-fallback" class="map-fallback" role="alert">
+          <div class="fallback-card">
+            <h2>Google Map unavailable</h2>
+            <p id="fallback-message">
+              This page needs a Google Maps JavaScript API key before the map can load.
+            </p>
+            <p>
+              Add your key in Map key settings, or follow the README to restrict the key to this
+              GitHub Pages site.
+            </p>
+            <button id="fallback-keys" class="primary" type="button">Open key settings</button>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <div id="key-dialog" class="dialog-backdrop" hidden>
+      <div class="key-dialog" role="dialog" aria-modal="true" aria-labelledby="key-title">
+        <h2 id="key-title">Google Maps API key</h2>
+        <p>
+          The key stays in this browser unless the site owner publishes one with the GitHub Pages
+          workflow. Restrict the key to your Pages domain before using it publicly.
+        </p>
+        <ol>
+          <li>Create a key in Google Cloud and enable Maps JavaScript API, Places API, and Geocoding API.</li>
+          <li>Under Application restrictions, choose HTTP referrers.</li>
+          <li>Allow <code>https://michaelady.github.io/DriveTimeMap/*</code> and, for local tests, <code>http://localhost:8080/*</code>.</li>
+        </ol>
+        <label for="maps-key">Maps JavaScript API key</label>
+        <input id="maps-key" type="password" autocomplete="off" spellcheck="false" />
+        <label for="ors-key">Optional OpenRouteService key</label>
+        <input id="ors-key" type="password" autocomplete="off" spellcheck="false" />
+        <p class="key-help">
+          Leave the OpenRouteService field empty to use the public Valhalla service for drives up to 60 minutes. Longer drives use sampled OSRM road times and do not need this key.
+        </p>
+        <div class="actions">
+          <button id="save-keys" class="primary" type="button">Save and reload map</button>
+          <button id="close-keys" class="secondary" type="button">Close</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="./js/config.js"></script>
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>

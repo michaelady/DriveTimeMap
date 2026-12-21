@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="DriveTimeMap">
+  <rect width="64" height="64" rx="14" fill="#10231f"/>
+  <path d="M32 10c-8.4 0-15 6.4-15 14.4 0 10.6 15 27.6 15 27.6s15-17 15-27.6C47 16.4 40.4 10 32 10z" fill="#e3a008"/>
+  <circle cx="32" cy="24.5" r="6.2" fill="#10231f"/>
+  <path d="M18 50c4.5-3 9.2-4.4 14-4.4S41.5 47 46 50" fill="none" stroke="#7dd3c7" stroke-width="3" stroke-linecap="round"/>
+</svg>

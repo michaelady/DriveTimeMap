@@ -1,0 +1,11 @@
+{
+  "name": "drivetimemap",
+  "private": true,
+  "description": "Drive-time reachable area map for the web and Android",
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8080 --directory docs",
+    "test": "node --test tests/isochrone.test.mjs",
+    "test:live": "node --test tests/live-valhalla.test.mjs"
+  }
+}

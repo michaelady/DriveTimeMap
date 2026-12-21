@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DriveTimeMap</string>
+    <string name="search_hint">Search a place or address</string>
+    <string name="search">Search</string>
+    <string name="locate">Use my location</string>
+    <string name="clear">Clear</string>
+    <string name="minutes_label">Driving time</string>
+    <string name="hours_hint">Hours</string>
+    <string name="minutes_hint">Minutes</string>
+    <string name="compute">Show reachable area</string>
+    <string name="empty_status">Choose a starting point to see how far you can drive.</string>
+    <string name="missing_key">Add a Google Maps API key in android/local.properties as MAPS_API_KEY, then rebuild.</string>
+</resources>

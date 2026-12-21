@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ink">#10231F</color>
+    <color name="paper">#F4EFE4</color>
+    <color name="amber">#C9840A</color>
+    <color name="teal">#0F766E</color>
+    <color name="panel">#16302B</color>
+</resources>
