@@ -8,6 +8,7 @@ import {
   buildOrsRequest,
   buildSampleGrid,
   buildValhallaRequest,
+  convexHull,
   combineHoursAndMinutes,
   fetchDriveTimePerimeter,
   formatDriveTime,
@@ -261,4 +262,132 @@ test("sampled boundary keeps the farthest reachable road point on each bearing",
   assert.equal(polygons[0].outer.length, 17);
   // 20 minutes is reachable and 80 minutes is not, so the boundary is interpolated toward 60 minutes.
   assert.ok(Math.abs(polygons[0].outer[0].lat - 44.666666666666664) < 1e-9);
+});
+
+test("bike requests use Valhalla bicycle costing and sampled bike tables", async () => {
+  assert.equal(buildValhallaRequest(44.4268, 26.1025, 15, "bike").costing, "bicycle");
+  assert.equal(buildValhallaRequest(44.4268, 26.1025, 15).costing, "auto");
+
+  const bikeFetch = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    assert.equal(body.costing, "bicycle");
+    return {
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              geometry: {
+                type: "Polygon",
+                coordinates: [[[26.08, 44.4], [26.16, 44.41], [26.12, 44.47], [26.08, 44.4]]],
+              },
+            },
+          ],
+        }),
+    };
+  };
+  const shortBike = await fetchDriveTimePerimeter({
+    lat: 44.4268,
+    lon: 26.1025,
+    minutes: 15,
+    mode: "bike",
+    fetchImpl: bikeFetch,
+  });
+  assert.equal(shortBike.source, "valhalla");
+
+  const longBike = await fetchDriveTimePerimeter({
+    lat: 44.4268,
+    lon: 26.1025,
+    minutes: 120,
+    mode: "bike",
+    fetchImpl: async (url) => {
+      assert.match(String(url), /table\/v1\/bike/);
+      assert.doesNotMatch(String(url), /driving/);
+      const path = String(url).split("/bike/")[1].split("?")[0];
+      const coords = path.split(";");
+      const destinations = coords.map((pair) => {
+        const [lon, lat] = pair.split(",").map(Number);
+        return { location: [lon, lat] };
+      });
+      const durations = coords.map((pair, index) => {
+        if (index === 0) {
+          return 0;
+        }
+        const [lon, lat] = pair.split(",").map(Number);
+        const approxKm = Math.hypot(lat - 44.4268, lon - 26.1025) * 111;
+        return Math.round(approxKm * 180);
+      });
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ code: "Ok", durations: [durations], destinations }),
+      };
+    },
+  });
+  assert.equal(longBike.source, "osrm-sampled");
+  assert.match(longBike.note, /bike times/);
+});
+
+test("public transport uses reachable transit stops and refuses a driving substitute", async () => {
+  await assert.rejects(
+    () =>
+      fetchDriveTimePerimeter({
+        lat: 44.4268,
+        lon: 26.1025,
+        minutes: 90,
+        mode: "transit",
+        fetchImpl: async () => {
+          throw new Error("network should not be called");
+        },
+      }),
+    /longer than 60 minutes/,
+  );
+
+  await assert.rejects(
+    () =>
+      fetchDriveTimePerimeter({
+        lat: 44.4268,
+        lon: 26.1025,
+        minutes: 15,
+        mode: "transit",
+        fetchImpl: async (url) => {
+          assert.match(String(url), /one-to-all/);
+          return {
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify({ all: [] }),
+          };
+        },
+      }),
+    /No driving or bike area was drawn/,
+  );
+
+  const result = await fetchDriveTimePerimeter({
+    lat: 44.4268,
+    lon: 26.1025,
+    minutes: 15,
+    mode: "transit",
+    fetchImpl: async (url) => {
+      assert.match(String(url), /maxTravelTime=15/);
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            all: [
+              { k: 1, place: { lat: 44.43, lon: 26.1 } },
+              { k: 1, place: { lat: 44.44, lon: 26.12 } },
+              { k: 2, place: { lat: 44.42, lon: 26.14 } },
+              { k: 0, place: { lat: 44.4268, lon: 26.1025 } },
+            ],
+          }),
+      };
+    },
+  });
+  assert.equal(result.source, "transitous");
+  assert.ok(result.polygons[0].outer.length >= 4);
+  assert.match(result.note, /not a driving area/);
 });

@@ -3,12 +3,14 @@ import {
   combineHoursAndMinutes,
   fetchDriveTimePerimeter,
   formatDriveTime,
+  modeLabel,
   splitMinutes,
 } from "./isochrone.js";
 import { autocompletePlaces, fetchPlaceDetails, geocodeAddress } from "./places.js";
 
 const STORAGE_MAPS = "drivetimemap.googleMapsApiKey";
 const STORAGE_ORS = "drivetimemap.openRouteServiceApiKey";
+const STORAGE_INTRO = "drivetimemap.introDismissed";
 // Wide view used only when the current location is unavailable.
 // This is not treated as the user's location, and no start is placed here.
 const FALLBACK_VIEW = { center: { lat: 20, lng: 0 }, zoom: 2 };
@@ -25,6 +27,7 @@ const state = {
   marker: null,
   polygons: [],
   start: null,
+  mode: "drive",
   mapsKey: "",
   orsKey: "",
   valhallaUrl: "",
@@ -61,6 +64,15 @@ const els = {
   hideSettings: document.getElementById("hide-settings"),
   showSettings: document.getElementById("show-settings"),
   locationBanner: document.getElementById("location-banner"),
+  modeButtons: [...document.querySelectorAll(".mode-button")],
+  legendText: document.getElementById("legend-text"),
+  openHelp: document.getElementById("open-help"),
+  intro: document.getElementById("intro-dialog"),
+  introAbout: document.getElementById("intro-step-about"),
+  introWalk: document.getElementById("intro-step-walk"),
+  introSkip: document.getElementById("intro-skip"),
+  introBack: document.getElementById("intro-back"),
+  introNext: document.getElementById("intro-next"),
 };
 
 function setStatus(kind, message) {
@@ -256,7 +268,7 @@ async function computePerimeter() {
     return;
   }
   if (!state.start) {
-    setStatus("empty", "Choose a starting point to see how far you can drive.");
+    setStatus("empty", "Choose a starting point to see how far you can travel.");
     return;
   }
 
@@ -267,13 +279,17 @@ async function computePerimeter() {
   state.abort = abort;
   const requestId = ++state.requestId;
   els.compute.disabled = true;
-  setStatus("loading", `Finding everywhere reachable by car within ${formatDriveTime(minutes.minutes)}…`);
+  setStatus(
+    "loading",
+    `Finding everywhere reachable by ${modeLabel(state.mode)} within ${formatDriveTime(minutes.minutes)}…`,
+  );
 
   try {
     const result = await fetchDriveTimePerimeter({
       lat: state.start.lat,
       lon: state.start.lng,
       minutes: minutes.minutes,
+      mode: state.mode,
       openRouteServiceApiKey: state.orsKey,
       valhallaUrl: state.valhallaUrl,
       signal: abort.signal,
@@ -287,14 +303,21 @@ async function computePerimeter() {
       return;
     }
     drawPolygons(result.polygons);
-    els.attribution.textContent = `Map data © Google. ${result.attribution}.`;
+    els.attribution.replaceChildren();
+    els.attribution.append(`Map data © Google. ${result.attribution}. `);
+    if (result.source === "transitous") {
+      const sources = document.createElement("a");
+      sources.href = "https://transitous.org/sources/";
+      sources.textContent = "Transitous sources";
+      els.attribution.append(sources, ". ");
+    }
+    const contact = document.createElement("a");
+    contact.href = "https://github.com/michaelady/DriveTimeMap";
+    contact.textContent = "Contact: github.com/michaelady/DriveTimeMap";
+    els.attribution.append(contact, ".");
     const startLabel = state.start.label ? ` from ${state.start.label}` : "";
-    setStatus(
-      "ok",
-      result.note
-        ? `${result.note} Highlighted area is reachable by car within ${formatDriveTime(minutes.minutes)}${startLabel}.`
-        : `Highlighted area is reachable by car within ${formatDriveTime(minutes.minutes)}${startLabel}.`,
-    );
+    const reachable = `Highlighted area is reachable by ${modeLabel(state.mode)} within ${formatDriveTime(minutes.minutes)}${startLabel}.`;
+    setStatus("ok", result.note ? `${result.note} ${reachable}` : reachable);
   } catch (error) {
     if (abort.signal.aborted || requestId !== state.requestId) {
       return;
@@ -491,6 +514,42 @@ function closeDialog() {
   els.dialog.hidden = true;
 }
 
+function setMode(mode) {
+  state.mode = mode === "bike" || mode === "transit" ? mode : "drive";
+  for (const button of els.modeButtons) {
+    button.setAttribute("aria-checked", button.dataset.mode === state.mode ? "true" : "false");
+  }
+  els.legendText.textContent = `Area reachable by ${modeLabel(state.mode)} within the chosen time`;
+  if (state.abort) {
+    state.abort.abort();
+    state.abort = null;
+  }
+  state.requestId += 1;
+  els.compute.disabled = false;
+  clearPolygons();
+}
+
+function showIntroStep(step) {
+  const walkthrough = step === "walk";
+  els.introAbout.hidden = walkthrough;
+  els.introWalk.hidden = !walkthrough;
+  els.introBack.hidden = !walkthrough;
+  els.introNext.textContent = walkthrough ? "Done" : "Next";
+}
+
+function openIntro() {
+  showIntroStep("about");
+  els.intro.hidden = false;
+  els.intro.classList.add("open");
+  els.introNext.focus();
+}
+
+function closeIntro() {
+  els.intro.classList.remove("open");
+  els.intro.hidden = true;
+  writeStored(STORAGE_INTRO, "1");
+}
+
 function bindUi() {
   els.minutesRange.addEventListener("input", () => {
     syncMinutes(els.minutesRange.value);
@@ -515,6 +574,33 @@ function bindUi() {
   els.minutes.addEventListener("change", syncTypedTime);
   els.compute.addEventListener("click", () => {
     computePerimeter();
+  });
+  for (const button of els.modeButtons) {
+    button.addEventListener("click", () => {
+      setMode(button.dataset.mode);
+    });
+  }
+  els.openHelp.addEventListener("click", openIntro);
+  els.introSkip.addEventListener("click", closeIntro);
+  els.intro.addEventListener("click", (event) => {
+    if (event.target === els.intro) {
+      closeIntro();
+    }
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !els.intro.hidden) {
+      closeIntro();
+    }
+  });
+  els.introBack.addEventListener("click", () => {
+    showIntroStep("about");
+  });
+  els.introNext.addEventListener("click", () => {
+    if (els.introWalk.hidden) {
+      showIntroStep("walk");
+    } else {
+      closeIntro();
+    }
   });
   els.clear.addEventListener("click", () => {
     clearStart();
@@ -621,7 +707,11 @@ function bindUi() {
 
 async function boot() {
   bindUi();
+  setMode("drive");
   syncMinutes(DEFAULT_MINUTES);
+  if (readStored(STORAGE_INTRO) !== "1") {
+    openIntro();
+  }
   const published = window.DRIVE_TIME_CONFIG || {};
   state.mapsKey = configuredValue("googleMapsApiKey", STORAGE_MAPS);
   state.orsKey = configuredValue("openRouteServiceApiKey", STORAGE_ORS);

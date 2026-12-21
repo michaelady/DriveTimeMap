@@ -1,6 +1,6 @@
 # DriveTimeMap
 
-DriveTimeMap shows everywhere you can reach **by car** within a chosen driving time from a chosen starting point. The highlighted perimeter follows the road network in every direction. It is a drive-time isochrone, not a plain circle.
+DriveTimeMap shows how far you can travel from a chosen start in a chosen time, in every direction. The reachable area is drawn as a perimeter on the map. You can choose driving, public transport, or bike. Driving and bike follow the road or bicycle network. Public transport joins places a free transit service says are reachable. The result is not a plain circle.
 
 The project contains:
 
@@ -16,8 +16,10 @@ On the website and in the Android app you can:
 - see a Google Map that opens on the current location and uses that point as the start
 - if location permission is denied or the location is unavailable, see a wide map view that is not treated as the current location
 - set or change the start by clicking or tapping the map, searching for a place or address, or using the device location
-- choose a driving time from 5 minutes to 10 hours, using hours and minutes (default 15 minutes)
-- draw the reachable perimeter for that time
+- see a short first-visit introduction, and reopen it later with How this works
+- choose driving, public transport, or bike
+- choose a travel time from 5 minutes to 10 hours, using hours and minutes (default 15 minutes)
+- draw the reachable perimeter for that mode and time
 - hide the settings panel so the map can use the freed space, then show the settings again
 - see loading, error, and empty states on desktop and phone layouts
 
@@ -25,11 +27,13 @@ On the website and in the Android app you can:
 
 Google Maps JavaScript API and the Maps SDK for Android draw the map. They do not include a simple built-in isochrone call.
 
-DriveTimeMap asks a routing service for a road-network perimeter:
+DriveTimeMap asks a public routing service for a perimeter that matches the chosen mode:
 
-1. **Up to 60 minutes:** the public Valhalla isochrone service at `https://valhalla1.openstreetmap.de/isochrone`, costing `auto` (car). This works from a static GitHub Pages site and from the Android app. It needs no second API key, and the public server allows browser requests.
-2. **Optional, still up to 60 minutes:** if you add an OpenRouteService key, the app tries OpenRouteService first and falls back to Valhalla if that request fails.
-3. **Over 60 minutes, up to 10 hours:** the public Valhalla and OpenRouteService isochrone services reject the request. The apps then sample points around the start, ask a public OSRM table service for the driving time to each snapped road point, and draw the farthest reachable road points. The first choice is `https://routing.openstreetmap.de/routed-car/`, with `https://router.project-osrm.org/` as a fallback. Neither needs a key.
+1. **Driving, up to 60 minutes:** the public Valhalla isochrone service at `https://valhalla1.openstreetmap.de/isochrone`, costing `auto` (car). This works from a static GitHub Pages site and from the Android app. It needs no second API key, and the public server allows browser requests.
+2. **Bike, up to 60 minutes:** the same public Valhalla isochrone service, costing `bicycle`.
+3. **Bike or driving, over 60 minutes:** sampled public OSRM tables. Driving uses the car profile. Bike uses the bike profile at `https://routing.openstreetmap.de/routed-bike/` and `https://router.project-osrm.org/`.
+4. **Public transport, up to 60 minutes:** the free Transitous MOTIS service at `https://api.transitous.org/api/v6/one-to-all`. The outline is the outer edge of places that service says are reachable by public transport and walking connections. The public Valhalla server reports no transit data, so its multimodal result is not used. If Transitous returns no usable connections, or the time is over 60 minutes, the app says public transport could not be computed and does not draw a driving or bike area instead.
+5. **Optional driving isochrone, still up to 60 minutes:** if you add an OpenRouteService key, driving tries OpenRouteService first and falls back to Valhalla if that request fails. Bike and public transport do not use that key.
 
 What is blocked:
 
@@ -203,8 +207,9 @@ scripts/inject-maps-key.mjs
 ## Limitations
 
 - A Google Maps key is required before either map can load.
-- Drive times use OpenStreetMap routing, not Google live traffic.
-- Public isochrone services used here stop at 60 minutes. Longer drives, up to 10 hours, use sampled OSRM road times and are coarser than a full isochrone.
+- Drive and bike times use OpenStreetMap routing, not Google live traffic.
+- Public isochrone services used here stop at 60 minutes. Longer drives and bike trips, up to 10 hours, use sampled OSRM times and are coarser than a full isochrone.
+- Public transport uses the free Transitous service and is limited to 60 minutes. If that service has no usable connections for the start, the apps say so and do not draw a driving or bike area instead. The outline joins reachable stops, so it is coarser than a full transit isochrone.
 - Long sampled requests can take several seconds and depend on public demo servers.
 - Place search on the website uses Geocoding API v4 for an address lookup and Places API (New) for suggestions. The Android app looks up a typed place with the device Geocoder, which does not send the Maps key.
 - GitHub Pages cannot hide a browser Maps key. Referrer restrictions are required.

@@ -17,6 +17,13 @@ export const OSRM_TABLE_URLS = [
   "https://routing.openstreetmap.de/routed-car/table/v1/driving/",
   "https://router.project-osrm.org/table/v1/driving/",
 ];
+export const OSRM_BIKE_TABLE_URLS = [
+  "https://routing.openstreetmap.de/routed-bike/table/v1/bike/",
+  "https://router.project-osrm.org/table/v1/bike/",
+];
+export const TRANSIT_ONE_TO_ALL_URL = "https://api.transitous.org/api/v6/one-to-all";
+export const TRANSIT_MAX_MINUTES = 60;
+export const TRAVEL_MODES = ["drive", "bike", "transit"];
 
 const SAMPLE_BATCH = 70;
 const MAX_SEARCH_KM = 1200;
@@ -84,10 +91,32 @@ export function isValidCoordinate(lat, lon) {
   );
 }
 
-export function buildValhallaRequest(lat, lon, minutes) {
+export function normalizeMode(mode) {
+  const value = String(mode || "drive").trim().toLowerCase();
+  if (value === "bike" || value === "bicycle") {
+    return "bike";
+  }
+  if (value === "transit" || value === "public" || value === "train") {
+    return "transit";
+  }
+  return "drive";
+}
+
+export function modeLabel(mode) {
+  const normalized = normalizeMode(mode);
+  if (normalized === "bike") {
+    return "bike";
+  }
+  if (normalized === "transit") {
+    return "public transport";
+  }
+  return "car";
+}
+
+export function buildValhallaRequest(lat, lon, minutes, mode = "drive") {
   return {
     locations: [{ lat, lon }],
-    costing: "auto",
+    costing: normalizeMode(mode) === "bike" ? "bicycle" : "auto",
     contours: [{ time: minutes }],
     polygons: true,
     denoise: 0.35,
@@ -125,14 +154,16 @@ export function destinationPoint(lat, lon, bearingDeg, distanceKm) {
   };
 }
 
-export function searchRadiusKm(minutes) {
-  return Math.min(MAX_SEARCH_KM, (minutes / 60) * SEARCH_KMH);
+export function searchRadiusKm(minutes, mode = "drive") {
+  const speedKmh = normalizeMode(mode) === "bike" ? 28 : SEARCH_KMH;
+  const maxKm = normalizeMode(mode) === "bike" ? 320 : MAX_SEARCH_KM;
+  return Math.min(maxKm, (minutes / 60) * speedKmh);
 }
 
-export function buildSampleGrid(lat, lon, minutes) {
+export function buildSampleGrid(lat, lon, minutes, mode = "drive") {
   const bearings = minutes > 180 ? 40 : 48;
   const rings = minutes > 240 ? 10 : 8;
-  const radiusKm = searchRadiusKm(minutes);
+  const radiusKm = searchRadiusKm(minutes, mode);
   const samples = [];
   for (let ring = 1; ring <= rings; ring += 1) {
     const distanceKm = (radiusKm * ring) / rings;
@@ -338,7 +369,7 @@ async function fetchWithTimeout(fetchImpl, url, options, timeoutMs, parentSignal
       throw cancelled;
     }
     if (isAbortError(error) || controller.signal.aborted) {
-      throw new Error("The road-time service took too long to answer. Try again, or choose a shorter driving time.");
+      throw new Error("The routing service took too long to answer. Try again, or choose a shorter travel time.");
     }
     throw error;
   } finally {
@@ -349,7 +380,7 @@ async function fetchWithTimeout(fetchImpl, url, options, timeoutMs, parentSignal
   }
 }
 
-async function requestValhalla({ lat, lon, minutes, url, fetchImpl, signal }) {
+async function requestValhalla({ lat, lon, minutes, mode, url, fetchImpl, signal }) {
   const response = await fetchWithTimeout(
     fetchImpl,
     url,
@@ -359,7 +390,7 @@ async function requestValhalla({ lat, lon, minutes, url, fetchImpl, signal }) {
         "Content-Type": "application/json",
         "X-Client-Id": "drivetimemap.michaelady.github.io",
       },
-      body: JSON.stringify(buildValhallaRequest(lat, lon, minutes)),
+      body: JSON.stringify(buildValhallaRequest(lat, lon, minutes, mode)),
     },
     REQUEST_TIMEOUT_MS,
     signal,
@@ -376,7 +407,10 @@ async function requestValhalla({ lat, lon, minutes, url, fetchImpl, signal }) {
     polygons,
     source: "valhalla",
     method: "isochrone",
-    attribution: "Drive-time area © OpenStreetMap contributors, routed by Valhalla",
+    attribution:
+      normalizeMode(mode) === "bike"
+        ? "Bike-time area © OpenStreetMap contributors, routed by Valhalla"
+        : "Drive-time area © OpenStreetMap contributors, routed by Valhalla",
   };
 }
 
@@ -452,21 +486,22 @@ async function requestOsrmTable({ baseUrl, origin, points, fetchImpl, signal }) 
   });
 }
 
-async function fillSampleDurations({ origin, samples, fetchImpl, signal, onProgress, deadlineMs }) {
+async function fillSampleDurations({ origin, samples, fetchImpl, signal, onProgress, deadlineMs, tableUrls }) {
   const filled = samples.map((sample) => ({ ...sample }));
   let baseUrl = null;
   let lastError = null;
+  const urls = tableUrls || OSRM_TABLE_URLS;
 
   for (let offset = 0; offset < filled.length; offset += SAMPLE_BATCH) {
     throwIfAborted(signal);
     if (Date.now() > deadlineMs) {
       throw new Error(
-        "The long-drive request took too long. Try again, or choose a shorter driving time.",
+        "The long-route request took too long. Try again, or choose a shorter travel time.",
       );
     }
     const chunk = filled.slice(offset, offset + SAMPLE_BATCH);
     let chunkResult = null;
-    const bases = baseUrl ? [baseUrl] : OSRM_TABLE_URLS;
+    const bases = baseUrl ? [baseUrl] : urls;
     for (const candidate of bases) {
       try {
         chunkResult = await requestOsrmTable({
@@ -488,8 +523,8 @@ async function fillSampleDurations({ origin, samples, fetchImpl, signal, onProgr
     if (!chunkResult) {
       throw new Error(
         lastError && lastError.message
-          ? `Could not compute drive times above 60 minutes: ${lastError.message}`
-          : "Could not compute drive times above 60 minutes.",
+          ? `Could not compute route times above 60 minutes: ${lastError.message}`
+          : "Could not compute route times above 60 minutes.",
       );
     }
     for (let i = 0; i < chunkResult.length; i += 1) {
@@ -505,11 +540,14 @@ async function fillSampleDurations({ origin, samples, fetchImpl, signal, onProgr
   return filled;
 }
 
-async function requestSampledPerimeter({ lat, lon, minutes, fetchImpl, signal, onProgress }) {
-  const grid = buildSampleGrid(lat, lon, minutes);
+async function requestSampledPerimeter({ lat, lon, minutes, mode, fetchImpl, signal, onProgress }) {
+  const bike = normalizeMode(mode) === "bike";
+  const grid = buildSampleGrid(lat, lon, minutes, mode);
   if (onProgress) {
     onProgress({
-      message: `Public isochrone services stop at 60 minutes. Sampling road drive times for ${formatDriveTime(minutes)}…`,
+      message: bike
+        ? `Public isochrone services stop at 60 minutes. Sampling bike times for ${formatDriveTime(minutes)}…`
+        : `Public isochrone services stop at 60 minutes. Sampling road drive times for ${formatDriveTime(minutes)}…`,
     });
   }
   const samples = await fillSampleDurations({
@@ -519,6 +557,7 @@ async function requestSampledPerimeter({ lat, lon, minutes, fetchImpl, signal, o
     signal,
     onProgress,
     deadlineMs: Date.now() + LONG_DRIVE_TIMEOUT_MS,
+    tableUrls: bike ? OSRM_BIKE_TABLE_URLS : OSRM_TABLE_URLS,
   });
   const limitSeconds = minutes * 60;
   const reachedSearchEdge = samples.some(
@@ -529,23 +568,141 @@ async function requestSampledPerimeter({ lat, lon, minutes, fetchImpl, signal, o
   );
   if (reachedSearchEdge) {
     throw new Error(
-      "The sampled road search reached its distance limit before the driving time ran out, so the area would be incomplete.",
+        bike
+          ? "The sampled bike search reached its distance limit before the travel time ran out, so the area would be incomplete."
+          : "The sampled road search reached its distance limit before the driving time ran out, so the area would be incomplete.",
     );
   }
   const polygons = boundaryFromSamples(samples, limitSeconds);
   if (polygons.length === 0) {
     throw new Error(
-      "The road network around this start did not produce a usable perimeter for that driving time.",
+      bike
+        ? "The bike network around this start did not produce a usable perimeter for that travel time."
+        : "The road network around this start did not produce a usable perimeter for that driving time.",
     );
   }
   return {
     polygons,
     source: "osrm-sampled",
     method: "sampled-road-network",
+    attribution: bike
+      ? "Bike-time area © OpenStreetMap contributors, routed by OSRM. Times over 60 minutes use sampled bike times."
+      : "Drive-time area © OpenStreetMap contributors, routed by OSRM. Times over 60 minutes use sampled road drive times.",
+    note: bike
+      ? "Times over 60 minutes cannot use the public isochrone services. This perimeter follows sampled OpenStreetMap bike times, not a plain circle."
+      : "Times over 60 minutes cannot use the public isochrone services. This perimeter follows sampled OpenStreetMap driving times, not a plain circle.",
+  };
+}
+
+export function convexHull(points) {
+  const unique = [];
+  const seen = new Set();
+  for (const point of points) {
+    if (!point || !isValidCoordinate(point.lat, point.lng)) {
+      continue;
+    }
+    const key = `${point.lat.toFixed(5)},${point.lng.toFixed(5)}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    unique.push({ lat: point.lat, lng: point.lng });
+  }
+  if (unique.length < 3) {
+    return [];
+  }
+  unique.sort((a, b) => a.lng - b.lng || a.lat - b.lat);
+  const cross = (origin, a, b) => (a.lng - origin.lng) * (b.lat - origin.lat) - (a.lat - origin.lat) * (b.lng - origin.lng);
+  const lower = [];
+  for (const point of unique) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], point) <= 0) {
+      lower.pop();
+    }
+    lower.push(point);
+  }
+  const upper = [];
+  for (let index = unique.length - 1; index >= 0; index -= 1) {
+    const point = unique[index];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], point) <= 0) {
+      upper.pop();
+    }
+    upper.push(point);
+  }
+  lower.pop();
+  upper.pop();
+  const hull = lower.concat(upper);
+  if (hull.length < 3) {
+    return [];
+  }
+  hull.push({ ...hull[0] });
+  return hull;
+}
+
+async function requestTransitPerimeter({ lat, lon, minutes, fetchImpl, signal, onProgress }) {
+  if (minutes > TRANSIT_MAX_MINUTES) {
+    throw new Error(
+      "Public transport areas longer than 60 minutes cannot be computed with the free public transit service. Choose 60 minutes or less, or switch to driving or bike.",
+    );
+  }
+  if (onProgress) {
+    onProgress({
+      message: `Finding places reachable by public transport within ${formatDriveTime(minutes)}…`,
+    });
+  }
+  const url = `${TRANSIT_ONE_TO_ALL_URL}?one=${encodeURIComponent(`${lat},${lon}`)}&maxTravelTime=${minutes}`;
+  const response = await fetchWithTimeout(
+    fetchImpl,
+    url,
+    {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        // Browsers ignore this forbidden header and send their own User-Agent plus Referer.
+        // Node and other non-browser clients need an identifying User-Agent for Transitous.
+        "User-Agent": "DriveTimeMap/1.0 (https://michaelady.github.io/DriveTimeMap/)",
+      },
+    },
+    45000,
+    signal,
+  );
+  const payload = await readJson(response);
+  if (!response.ok) {
+    throw new Error(
+      readErrorMessage(
+        payload,
+        `Public transport routing returned HTTP ${response.status}. No driving or bike area was drawn.`,
+      ),
+    );
+  }
+  const reachable = Array.isArray(payload && payload.all) ? payload.all : [];
+  const connected = [];
+  for (const item of reachable) {
+    const place = item && item.place ? item.place : null;
+    const placeLat = place ? Number(place.lat) : NaN;
+    const placeLon = place ? Number(place.lon) : NaN;
+    if ((item && item.k) >= 1 && isValidCoordinate(placeLat, placeLon)) {
+      connected.push({ lat: placeLat, lng: placeLon });
+    }
+  }
+  if (connected.length < 3) {
+    throw new Error(
+      "Public transport could not be computed for this start. The free transit service returned no usable train or public transport connections here. No driving or bike area was drawn.",
+    );
+  }
+  const hull = convexHull([{ lat, lng: lon }, ...connected]);
+  if (hull.length < 4) {
+    throw new Error(
+      "Public transport could not be computed for this start. The reachable stops did not form a usable perimeter. No driving or bike area was drawn.",
+    );
+  }
+  return {
+    polygons: [{ outer: hull, holes: [] }],
+    source: "transitous",
+    method: "reachable-stops",
     attribution:
-      "Drive-time area © OpenStreetMap contributors, routed by OSRM. Times over 60 minutes use sampled road drive times.",
+      "Public transport area © OpenStreetMap contributors and Transitous. The outline is the outer edge of places reachable by public transport and walking connections",
     note:
-      "Times over 60 minutes cannot use the public isochrone services. This perimeter follows sampled OpenStreetMap driving times, not a plain circle.",
+      "This public transport perimeter is the outer edge of places the free Transitous service says are reachable, including walking connections. It is not a driving area.",
   };
 }
 
@@ -559,6 +716,7 @@ export async function fetchDriveTimePerimeter({
   lat,
   lon,
   minutes,
+  mode = "drive",
   openRouteServiceApiKey = "",
   valhallaUrl = DEFAULT_VALHALLA_URL,
   fetchImpl = fetch,
@@ -572,9 +730,10 @@ export async function fetchDriveTimePerimeter({
   if (!normalized.ok) {
     throw new Error(normalized.error);
   }
+  const travelMode = normalizeMode(mode);
 
-  if (normalized.minutes > ISOCHRONE_MAX_MINUTES) {
-    return requestSampledPerimeter({
+  if (travelMode === "transit") {
+    return requestTransitPerimeter({
       lat,
       lon,
       minutes: normalized.minutes,
@@ -584,8 +743,20 @@ export async function fetchDriveTimePerimeter({
     });
   }
 
+  if (normalized.minutes > ISOCHRONE_MAX_MINUTES) {
+    return requestSampledPerimeter({
+      lat,
+      lon,
+      minutes: normalized.minutes,
+      mode: travelMode,
+      fetchImpl,
+      signal,
+      onProgress,
+    });
+  }
+
   const orsKey = String(openRouteServiceApiKey || "").trim();
-  if (orsKey) {
+  if (travelMode === "drive" && orsKey) {
     try {
       return await requestOrs({
         lat,
@@ -607,6 +778,7 @@ export async function fetchDriveTimePerimeter({
     lat,
     lon,
     minutes: normalized.minutes,
+    mode: travelMode,
     url: valhallaUrl || DEFAULT_VALHALLA_URL,
     fetchImpl,
     signal,

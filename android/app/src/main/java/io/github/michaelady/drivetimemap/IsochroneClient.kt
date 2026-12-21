@@ -20,6 +20,7 @@ data class PerimeterResult(
     val polygons: List<PerimeterPolygon>,
     val source: String,
     val attribution: String,
+    val note: String = "",
 )
 
 object DriveTimeLimits {
@@ -27,6 +28,7 @@ object DriveTimeLimits {
     const val MAX_MINUTES = 600
     const val DEFAULT_MINUTES = 15
     const val ISOCHRONE_MAX_MINUTES = 60
+    const val TRANSIT_MAX_MINUTES = 60
 }
 
 class IsochroneException(message: String) : Exception(message)
@@ -146,6 +148,46 @@ object IsochroneParser {
         return points
     }
 
+    fun convexHull(points: List<LatLngPoint>): List<LatLngPoint> {
+        val unique = mutableListOf<LatLngPoint>()
+        val seen = mutableSetOf<String>()
+        for (point in points) {
+            val key = "${"%.5f".format(point.lat)},${"%.5f".format(point.lng)}"
+            if (seen.add(key)) {
+                unique.add(point)
+            }
+        }
+        if (unique.size < 3) {
+            return emptyList()
+        }
+        unique.sortWith(compareBy<LatLngPoint> { it.lng }.thenBy { it.lat })
+        fun cross(origin: LatLngPoint, a: LatLngPoint, b: LatLngPoint): Double {
+            return (a.lng - origin.lng) * (b.lat - origin.lat) - (a.lat - origin.lat) * (b.lng - origin.lng)
+        }
+        val lower = mutableListOf<LatLngPoint>()
+        for (point in unique) {
+            while (lower.size >= 2 && cross(lower[lower.size - 2], lower[lower.size - 1], point) <= 0.0) {
+                lower.removeAt(lower.size - 1)
+            }
+            lower.add(point)
+        }
+        val upper = mutableListOf<LatLngPoint>()
+        for (index in unique.size - 1 downTo 0) {
+            val point = unique[index]
+            while (upper.size >= 2 && cross(upper[upper.size - 2], upper[upper.size - 1], point) <= 0.0) {
+                upper.removeAt(upper.size - 1)
+            }
+            upper.add(point)
+        }
+        lower.removeAt(lower.size - 1)
+        upper.removeAt(upper.size - 1)
+        val hull = lower + upper
+        if (hull.size < 3) {
+            return emptyList()
+        }
+        return hull + hull.first()
+    }
+
     fun errorMessage(payload: JSONObject?, fallback: String): String {
         if (payload == null) {
             return fallback
@@ -169,35 +211,48 @@ class IsochroneClient(
     private val valhallaUrl: String = BuildConfig.VALHALLA_ISOCHRONE_URL,
     private val openRouteServiceApiKey: String = BuildConfig.OPENROUTESERVICE_API_KEY,
 ) {
-    fun fetch(lat: Double, lon: Double, minutes: Int): PerimeterResult {
+    fun fetch(lat: Double, lon: Double, minutes: Int, mode: String = "drive"): PerimeterResult {
         if (lat !in -90.0..90.0 || lon !in -180.0..180.0) {
             throw IsochroneException("Choose a valid starting point on the map.")
         }
         if (minutes < DriveTimeLimits.MIN_MINUTES || minutes > DriveTimeLimits.MAX_MINUTES) {
             throw IsochroneException(
-                "Driving time must be between ${DriveTimeLimits.MIN_MINUTES} minutes and 10 hours.",
+                "Travel time must be between ${DriveTimeLimits.MIN_MINUTES} minutes and 10 hours.",
             )
+        }
+        val travelMode = normalizeMode(mode)
+        if (travelMode == "transit") {
+            return requestTransitPerimeter(lat, lon, minutes)
         }
 
         if (minutes > DriveTimeLimits.ISOCHRONE_MAX_MINUTES) {
-            return requestSampledPerimeter(lat, lon, minutes)
+            return requestSampledPerimeter(lat, lon, minutes, travelMode)
         }
 
         val orsKey = openRouteServiceApiKey.trim()
-        if (orsKey.isNotEmpty()) {
+        if (travelMode == "drive" && orsKey.isNotEmpty()) {
             try {
                 return requestOpenRouteService(lat, lon, minutes, orsKey)
             } catch (_: Exception) {
                 // Fall through to the public Valhalla service.
             }
         }
-        return requestValhalla(lat, lon, minutes)
+        return requestValhalla(lat, lon, minutes, travelMode)
     }
 
-    private fun requestValhalla(lat: Double, lon: Double, minutes: Int): PerimeterResult {
+    private fun normalizeMode(mode: String): String {
+        return when (mode.trim().lowercase()) {
+            "bike", "bicycle" -> "bike"
+            "transit", "public", "train" -> "transit"
+            else -> "drive"
+        }
+    }
+
+    private fun requestValhalla(lat: Double, lon: Double, minutes: Int, mode: String): PerimeterResult {
+        val bike = mode == "bike"
         val body = JSONObject()
             .put("locations", JSONArray().put(JSONObject().put("lat", lat).put("lon", lon)))
-            .put("costing", "auto")
+            .put("costing", if (bike) "bicycle" else "auto")
             .put("contours", JSONArray().put(JSONObject().put("time", minutes)))
             .put("polygons", true)
             .put("denoise", 0.35)
@@ -210,7 +265,52 @@ class IsochroneClient(
         return PerimeterResult(
             polygons = polygons,
             source = "valhalla",
-            attribution = "Drive-time area © OpenStreetMap contributors, routed by Valhalla",
+            attribution = if (bike) {
+                "Bike-time area © OpenStreetMap contributors, routed by Valhalla"
+            } else {
+                "Drive-time area © OpenStreetMap contributors, routed by Valhalla"
+            },
+        )
+    }
+
+    private fun requestTransitPerimeter(lat: Double, lon: Double, minutes: Int): PerimeterResult {
+        if (minutes > DriveTimeLimits.TRANSIT_MAX_MINUTES) {
+            throw IsochroneException(
+                "Public transport areas longer than 60 minutes cannot be computed with the free public transit service. Choose 60 minutes or less, or switch to driving or bike.",
+            )
+        }
+        val url = "https://api.transitous.org/api/v6/one-to-all?one=$lat,$lon&maxTravelTime=$minutes"
+        val payload = getJson(url)
+        val reachable = payload.optJSONArray("all") ?: JSONArray()
+        val connected = mutableListOf<LatLngPoint>()
+        for (index in 0 until reachable.length()) {
+            val item = reachable.optJSONObject(index) ?: continue
+            if (item.optInt("k", 0) < 1) {
+                continue
+            }
+            val place = item.optJSONObject("place") ?: continue
+            val placeLat = place.optDouble("lat", Double.NaN)
+            val placeLon = place.optDouble("lon", Double.NaN)
+            if (placeLat in -90.0..90.0 && placeLon in -180.0..180.0) {
+                connected.add(LatLngPoint(placeLat, placeLon))
+            }
+        }
+        if (connected.size < 3) {
+            throw IsochroneException(
+                "Public transport could not be computed for this start. The free transit service returned no usable train or public transport connections here. No driving or bike area was drawn.",
+            )
+        }
+        val hull = IsochroneParser.convexHull(listOf(LatLngPoint(lat, lon)) + connected)
+        if (hull.size < 4) {
+            throw IsochroneException(
+                "Public transport could not be computed for this start. The reachable stops did not form a usable perimeter. No driving or bike area was drawn.",
+            )
+        }
+        return PerimeterResult(
+            polygons = listOf(PerimeterPolygon(outer = hull, holes = emptyList())),
+            source = "transitous",
+            attribution = "Public transport area © OpenStreetMap contributors and Transitous. The outline is the outer edge of places reachable by public transport and walking connections.",
+            note = "This public transport perimeter is the outer edge of places the free Transitous service says are reachable, including walking connections. It is not a driving area.",
         )
     }
 
@@ -288,10 +388,15 @@ class IsochroneClient(
         val snapped: LatLngPoint? = null,
     )
 
-    private fun requestSampledPerimeter(lat: Double, lon: Double, minutes: Int): PerimeterResult {
+    private fun requestSampledPerimeter(lat: Double, lon: Double, minutes: Int, mode: String): PerimeterResult {
+        val bike = mode == "bike"
         val bearings = if (minutes > 180) 40 else 48
         val rings = if (minutes > 240) 10 else 8
-        val radiusKm = minOf(1200.0, (minutes / 60.0) * 120.0)
+        val radiusKm = if (bike) {
+            minOf(320.0, (minutes / 60.0) * 28.0)
+        } else {
+            minOf(1200.0, (minutes / 60.0) * 120.0)
+        }
         val samples = mutableListOf<SamplePoint>()
         for (ring in 1..rings) {
             val distanceKm = radiusKm * ring / rings
@@ -306,7 +411,7 @@ class IsochroneClient(
             }
         }
 
-        val filled = fillSampleDurations(lat, lon, samples)
+        val filled = fillSampleDurations(lat, lon, samples, bike)
         val limitSeconds = minutes * 60.0
         val reachedSearchEdge = filled.any { sample ->
             sample.ring == rings &&
@@ -315,25 +420,49 @@ class IsochroneClient(
         }
         if (reachedSearchEdge) {
             throw IsochroneException(
-                "The sampled road search reached its distance limit before the driving time ran out, so the area would be incomplete.",
+                if (bike) {
+                    "The sampled bike search reached its distance limit before the travel time ran out, so the area would be incomplete."
+                } else {
+                    "The sampled road search reached its distance limit before the driving time ran out, so the area would be incomplete."
+                },
             )
         }
         val polygon = boundaryFromSamples(filled, limitSeconds)
             ?: throw IsochroneException(
-                "The road network around this start did not produce a usable perimeter for that driving time.",
+                if (bike) {
+                    "The bike network around this start did not produce a usable perimeter for that travel time."
+                } else {
+                    "The road network around this start did not produce a usable perimeter for that driving time."
+                },
             )
         return PerimeterResult(
             polygons = listOf(polygon),
             source = "osrm-sampled",
-            attribution = "Drive-time area © OpenStreetMap contributors, routed by OSRM. Times over 60 minutes use sampled road drive times.",
+            attribution = if (bike) {
+                "Bike-time area © OpenStreetMap contributors, routed by OSRM. Times over 60 minutes use sampled bike times."
+            } else {
+                "Drive-time area © OpenStreetMap contributors, routed by OSRM. Times over 60 minutes use sampled road drive times."
+            },
+            note = if (bike) {
+                "Times over 60 minutes cannot use the public isochrone services. This perimeter follows sampled OpenStreetMap bike times, not a plain circle."
+            } else {
+                "Times over 60 minutes cannot use the public isochrone services. This perimeter follows sampled OpenStreetMap driving times, not a plain circle."
+            },
         )
     }
 
-    private fun fillSampleDurations(lat: Double, lon: Double, samples: List<SamplePoint>): List<SamplePoint> {
-        val bases = listOf(
-            "https://routing.openstreetmap.de/routed-car/table/v1/driving/",
-            "https://router.project-osrm.org/table/v1/driving/",
-        )
+    private fun fillSampleDurations(lat: Double, lon: Double, samples: List<SamplePoint>, bike: Boolean): List<SamplePoint> {
+        val bases = if (bike) {
+            listOf(
+                "https://routing.openstreetmap.de/routed-bike/table/v1/bike/",
+                "https://router.project-osrm.org/table/v1/bike/",
+            )
+        } else {
+            listOf(
+                "https://routing.openstreetmap.de/routed-car/table/v1/driving/",
+                "https://router.project-osrm.org/table/v1/driving/",
+            )
+        }
         val filled = samples.toMutableList()
         var preferredBase: String? = null
         var offset = 0
@@ -360,7 +489,7 @@ class IsochroneClient(
             }
             if (chunkFilled == null) {
                 throw IsochroneException(
-                    "Could not compute drive times above 60 minutes: ${lastError?.message ?: "road-time service failed"}",
+                    "Could not compute route times above 60 minutes: ${lastError?.message ?: "routing service failed"}",
                 )
             }
             for (index in chunkFilled.indices) {
@@ -455,6 +584,7 @@ class IsochroneClient(
             connectTimeout = 15000
             readTimeout = 45000
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "DriveTimeMap/1.0 (https://michaelady.github.io/DriveTimeMap/)")
         }
         try {
             val status = connection.responseCode

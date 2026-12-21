@@ -5,6 +5,8 @@ import android.content.pm.PackageManager
 import android.location.Geocoder
 import android.os.Bundle
 import android.view.View
+import android.widget.ImageView
+import androidx.appcompat.app.AlertDialog
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
@@ -56,6 +58,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var toggleSettings: Button
     private var settingsCollapsed = false
     private var pendingLocationCompute = false
+    private var travelMode = "drive"
+    private lateinit var modeDrive: Button
+    private lateinit var modeTransit: Button
+    private lateinit var modeBike: Button
 
     private val locationPermission = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -87,8 +93,16 @@ class MainActivity : AppCompatActivity() {
         mapFallback = findViewById(R.id.mapFallback)
         settingsBody = findViewById(R.id.settingsBody)
         toggleSettings = findViewById(R.id.toggleSettings)
+        modeDrive = findViewById(R.id.modeDrive)
+        modeTransit = findViewById(R.id.modeTransit)
+        modeBike = findViewById(R.id.modeBike)
 
         bindControls()
+        setTravelMode("drive")
+        val prefs = getSharedPreferences("drivetimemap", MODE_PRIVATE)
+        if (!prefs.getBoolean("introDismissed", false)) {
+            showIntro(stepWalkthrough = false)
+        }
         if (savedInstanceState?.getBoolean("settingsCollapsed") == true) {
             setSettingsCollapsed(true)
         }
@@ -129,6 +143,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.clearButton).setOnClickListener { clearStart() }
         computeButton.setOnClickListener { computePerimeter() }
         toggleSettings.setOnClickListener { setSettingsCollapsed(!settingsCollapsed) }
+        findViewById<Button>(R.id.helpButton).setOnClickListener { showIntro(stepWalkthrough = false) }
+        modeDrive.setOnClickListener { setTravelMode("drive") }
+        modeTransit.setOnClickListener { setTravelMode("transit") }
+        modeBike.setOnClickListener { setTravelMode("bike") }
 
         searchField.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
@@ -269,27 +287,36 @@ class MainActivity : AppCompatActivity() {
         computeButton.isEnabled = false
         val timeLabel = IsochroneParser.formatDriveTime(minutes)
         setStatus(
-            if (minutes > DriveTimeLimits.ISOCHRONE_MAX_MINUTES) {
-                "Sampling road drive times for $timeLabel. Public isochrone services stop at 60 minutes…"
-            } else {
-                "Finding everywhere reachable by car within $timeLabel…"
+            when {
+                travelMode == "transit" && minutes > DriveTimeLimits.TRANSIT_MAX_MINUTES -> {
+                    "Public transport areas longer than 60 minutes cannot be computed with the free public transit service…"
+                }
+                minutes > DriveTimeLimits.ISOCHRONE_MAX_MINUTES && travelMode == "bike" -> {
+                    "Sampling bike times for $timeLabel. Public isochrone services stop at 60 minutes…"
+                }
+                minutes > DriveTimeLimits.ISOCHRONE_MAX_MINUTES -> {
+                    "Sampling road drive times for $timeLabel. Public isochrone services stop at 60 minutes…"
+                }
+                else -> "Finding everywhere reachable by ${modeLabel()} within $timeLabel…"
             },
         )
         executor.execute {
             try {
-                val result = isochroneClient.fetch(origin.latitude, origin.longitude, minutes)
+                val result = isochroneClient.fetch(origin.latitude, origin.longitude, minutes, travelMode)
                 runOnUiThread {
                     if (serial != requestSerial) {
                         return@runOnUiThread
                     }
                     drawPerimeter(map, origin, result)
                     val from = if (startLabel.isBlank()) "" else " from $startLabel"
-                    val prefix = if (minutes > DriveTimeLimits.ISOCHRONE_MAX_MINUTES) {
-                        "Times over 60 minutes use sampled road drive times. "
-                    } else {
-                        ""
+                    val prefix = when {
+                        result.note.isNotBlank() -> "${result.note} "
+                        minutes > DriveTimeLimits.ISOCHRONE_MAX_MINUTES && travelMode != "transit" -> {
+                            "Times over 60 minutes use sampled route times. "
+                        }
+                        else -> ""
                     }
-                    setStatus("${prefix}Highlighted area is reachable by car within ${IsochroneParser.formatDriveTime(minutes)}$from.")
+                    setStatus("${prefix}Highlighted area is reachable by ${modeLabel()} within ${IsochroneParser.formatDriveTime(minutes)}$from.")
                     computeButton.isEnabled = true
                 }
             } catch (error: Exception) {
@@ -365,6 +392,67 @@ class MainActivity : AppCompatActivity() {
         toggleSettings.setText(if (collapsed) R.string.show_settings else R.string.hide_settings)
         findViewById<View>(R.id.panel).requestLayout()
         supportFragmentManager.findFragmentById(R.id.map)?.view?.requestLayout()
+    }
+
+    private fun setTravelMode(mode: String) {
+        travelMode = mode
+        modeDrive.alpha = if (mode == "drive") 1f else 0.65f
+        modeTransit.alpha = if (mode == "transit") 1f else 0.65f
+        modeBike.alpha = if (mode == "bike") 1f else 0.65f
+        requestSerial += 1
+        computeButton.isEnabled = true
+        clearPolygons()
+    }
+
+    private fun modeLabel(): String {
+        return when (travelMode) {
+            "bike" -> "bike"
+            "transit" -> "public transport"
+            else -> "car"
+        }
+    }
+
+    private fun showIntro(stepWalkthrough: Boolean) {
+        val content = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 8)
+        }
+        val message = TextView(this).apply {
+            text = if (stepWalkthrough) getString(R.string.intro_walk) else getString(R.string.intro_about)
+        }
+        content.addView(message)
+        if (!stepWalkthrough) {
+            val imageId = resources.getIdentifier("example_perimeter", "drawable", packageName)
+            if (imageId != 0) {
+                content.addView(
+                    ImageView(this).apply {
+                        setImageResource(imageId)
+                        adjustViewBounds = true
+                        contentDescription = getString(R.string.intro_example)
+                    },
+                )
+            }
+        }
+        val scroll = android.widget.ScrollView(this).apply {
+            addView(content)
+        }
+        val builder = AlertDialog.Builder(this)
+            .setTitle(if (stepWalkthrough) R.string.intro_walk_title else R.string.intro_title)
+            .setView(scroll)
+            .setCancelable(true)
+            .setNegativeButton(R.string.intro_skip) { _, _ -> rememberIntroDismissed() }
+        if (stepWalkthrough) {
+            builder.setNeutralButton(R.string.intro_back) { _, _ -> showIntro(stepWalkthrough = false) }
+            builder.setPositiveButton(R.string.intro_done) { _, _ -> rememberIntroDismissed() }
+        } else {
+            builder.setPositiveButton(R.string.intro_next) { _, _ -> showIntro(stepWalkthrough = true) }
+        }
+        builder.setOnCancelListener { rememberIntroDismissed() }
+        builder.show()
+    }
+
+    private fun rememberIntroDismissed() {
+        getSharedPreferences("drivetimemap", MODE_PRIVATE).edit().putBoolean("introDismissed", true).apply()
     }
 
     private fun setStatus(message: String) {

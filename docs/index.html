@@ -6,7 +6,7 @@
     <title>DriveTimeMap</title>
     <meta
       name="description"
-      content="See everywhere you can reach by car within a chosen driving time."
+      content="See everywhere you can reach from a chosen start within a chosen time, by driving, public transport, or bike."
     />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./css/app.css" />
@@ -19,17 +19,20 @@
             <img src="./favicon.svg" alt="" />
             <div>
               <h1>DriveTimeMap</h1>
-              <p>Reachable area by car</p>
+              <p>Reachable area by travel mode</p>
             </div>
           </div>
-          <button id="hide-settings" class="secondary" type="button" aria-expanded="true" aria-controls="settings-panel">
-            Hide settings
-          </button>
+          <div class="toolbar-actions">
+            <button id="open-help" class="secondary" type="button">How this works</button>
+            <button id="hide-settings" class="secondary" type="button" aria-expanded="true" aria-controls="settings-panel">
+              Hide settings
+            </button>
+          </div>
         </div>
 
         <p class="lede">
-          Choose a starting point and a driving time. The highlighted perimeter follows the road
-          network in every direction.
+          Choose a starting point, a travel mode, and a time. The highlighted perimeter shows how far
+          you can go in every direction.
         </p>
 
         <section class="card">
@@ -59,7 +62,14 @@
         </section>
 
         <section class="card">
-          <label for="hours">Driving time</label>
+          <span class="field-label" id="mode-label">Travel mode</span>
+          <div class="mode-row" role="radiogroup" aria-labelledby="mode-label">
+            <button id="mode-drive" class="mode-button" type="button" role="radio" aria-checked="true" data-mode="drive">Driving</button>
+            <button id="mode-transit" class="mode-button" type="button" role="radio" aria-checked="false" data-mode="transit">Public transport</button>
+            <button id="mode-bike" class="mode-button" type="button" role="radio" aria-checked="false" data-mode="bike">Bike</button>
+          </div>
+          <p class="hint" id="mode-hint">Driving uses the road network. Public transport uses train and other public transport where the free transit service has connections. Bike uses bicycle routes.</p>
+          <label for="hours">Travel time</label>
           <div class="time-row hours-row">
             <input id="hours" type="number" min="0" max="10" step="1" value="0" />
             <span>hours</span>
@@ -67,7 +77,7 @@
             <span>minutes</span>
           </div>
           <input id="minutes-range" type="range" min="5" max="600" step="5" value="15" />
-          <p class="hint">From 5 minutes to 10 hours. Default is 15 minutes. Times over 1 hour use sampled road drive times.</p>
+          <p class="hint">From 5 minutes to 10 hours. Default is 15 minutes. Driving and bike times over 1 hour use sampled route times. Public transport is available up to 1 hour.</p>
           <button id="compute" class="primary" type="button">Show reachable area</button>
         </section>
 
@@ -77,11 +87,13 @@
 
         <div class="legend">
           <span class="swatch" aria-hidden="true"></span>
-          <span>Area reachable within the chosen driving time</span>
+          <span id="legend-text">Area reachable within the chosen time</span>
         </div>
 
         <p id="attribution" class="attribution">
           Map data © Google. Drive-time area © OpenStreetMap contributors, routed by Valhalla.
+          Public transport uses <a href="https://transitous.org/sources/">Transitous</a>.
+          Contact: <a href="https://github.com/michaelady/DriveTimeMap">github.com/michaelady/DriveTimeMap</a>.
         </p>
 
         <button id="open-keys" class="ghost" type="button">Map key settings</button>
@@ -107,6 +119,39 @@
           </div>
         </div>
       </main>
+    </div>
+
+    <div id="intro-dialog" class="dialog-backdrop" hidden>
+      <div class="intro-dialog" role="dialog" aria-modal="true" aria-labelledby="intro-title">
+        <div id="intro-step-about">
+          <h2 id="intro-title">What DriveTimeMap does</h2>
+          <p>
+            DriveTimeMap shows how far you can travel from a chosen start in a chosen time, in every
+            direction. The reachable area is drawn as a perimeter on the map.
+          </p>
+          <img
+            class="intro-example"
+            src="./img/example-perimeter.png"
+            alt="Example map with a reachable-area perimeter drawn around a starting point"
+          />
+          <p class="hint-dark">Example of a real reachable-area result from this app.</p>
+        </div>
+        <div id="intro-step-walk" hidden>
+          <h2>How to use the screen</h2>
+          <ol class="walkthrough">
+            <li><strong>Start.</strong> The map opens on your current location when it is available. You can also search for a place, tap Use my location, or click the map.</li>
+            <li><strong>Time.</strong> Choose from 5 minutes to 10 hours. The default is 15 minutes.</li>
+            <li><strong>Travel mode.</strong> Pick driving, public transport, or bike. The perimeter follows that mode.</li>
+            <li><strong>Reachable area.</strong> Tap Show reachable area to draw the perimeter.</li>
+            <li><strong>Map space.</strong> Tap Hide settings to give the map the freed space, then Show settings to bring the controls back.</li>
+          </ol>
+        </div>
+        <div class="actions intro-actions">
+          <button id="intro-skip" class="secondary" type="button">Skip</button>
+          <button id="intro-back" class="secondary" type="button" hidden>Back</button>
+          <button id="intro-next" class="primary" type="button">Next</button>
+        </div>
+      </div>
     </div>
 
     <div id="key-dialog" class="dialog-backdrop" hidden>
