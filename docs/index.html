@@ -30,13 +30,20 @@
         <section class="card">
           <label for="search">Starting place or address</label>
           <form id="search-form" class="search-row">
-            <input
-              id="search"
-              type="search"
-              name="search"
-              placeholder="Place or address"
-              autocomplete="street-address"
-            />
+            <div class="search-field">
+              <input
+                id="search"
+                type="search"
+                name="search"
+                placeholder="Place or address"
+                autocomplete="off"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded="false"
+                aria-controls="search-suggestions"
+              />
+              <ul id="search-suggestions" class="suggestions" role="listbox" hidden></ul>
+            </div>
             <button class="secondary" type="submit">Search</button>
           </form>
           <div class="actions">
@@ -101,7 +108,7 @@
           workflow. Restrict the key to your Pages domain before using it publicly.
         </p>
         <ol>
-          <li>Create a key in Google Cloud and enable Maps JavaScript API, Places API, and Geocoding API.</li>
+          <li>Create a key in Google Cloud and enable Maps JavaScript API, Places API (New), and Geocoding API. A Maps Demo Key already supports those APIs.</li>
           <li>Under Application restrictions, choose HTTP referrers.</li>
           <li>Allow <code>https://michaelady.github.io/DriveTimeMap/*</code> and, for local tests, <code>http://localhost:8080/*</code>.</li>
         </ol>

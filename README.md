@@ -74,8 +74,9 @@ The website can load without an OpenRouteService key. It cannot draw a Google Ma
 2. Enable billing if Google requires it for Maps usage.
 3. Enable these APIs:
    - Maps JavaScript API
-   - Places API
+   - Places API (New)
    - Geocoding API
+   A Maps Demo Key already supports Maps JavaScript API, Places API (New), and Geocoding API v4. The website uses those APIs. It does not call the legacy Geocoding or Places services.
 4. Create an API key.
 5. Edit the key:
    - Application restrictions: **HTTP referrers (websites)**
@@ -83,7 +84,7 @@ The website can load without an OpenRouteService key. It cannot draw a Google Ma
      - `https://michaelady.github.io/DriveTimeMap/*`
      - `http://localhost:8080/*` for local testing
      - `http://127.0.0.1:8080/*` if you use that host
-   - API restrictions: restrict the key to Maps JavaScript API, Places API, and Geocoding API.
+   - API restrictions: restrict the key to Maps JavaScript API, Places API (New), and Geocoding API.
 6. Give the key to the site in one of these ways. Prefer the GitHub secret for the public site.
 
 ### Public GitHub Pages site
@@ -190,6 +191,7 @@ Release signing keys are not included. Create and store those yourself if you pu
 ```text
 docs/                  GitHub Pages website
 docs/js/isochrone.js   Drive-time request and GeoJSON conversion
+docs/js/places.js      Geocoding API v4 and Places API (New) search
 android/               Kotlin Android app
 tests/                 Website perimeter tests
 scripts/inject-maps-key.mjs
@@ -202,5 +204,5 @@ scripts/inject-maps-key.mjs
 - Drive times use OpenStreetMap routing, not Google live traffic.
 - Public isochrone services used here stop at 60 minutes. Longer drives, up to 10 hours, use sampled OSRM road times and are coarser than a full isochrone.
 - Long sampled requests can take several seconds and depend on public demo servers.
-- Place search on the website needs Geocoding API, and Places API if you want autocomplete suggestions.
+- Place search on the website uses Geocoding API v4 for an address lookup and Places API (New) for suggestions. The Android app looks up a typed place with the device Geocoder, which does not send the Maps key.
 - GitHub Pages cannot hide a browser Maps key. Referrer restrictions are required.

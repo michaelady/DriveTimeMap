@@ -5,6 +5,7 @@ import {
   formatDriveTime,
   splitMinutes,
 } from "./isochrone.js";
+import { autocompletePlaces, fetchPlaceDetails, geocodeAddress } from "./places.js";
 
 const STORAGE_MAPS = "drivetimemap.googleMapsApiKey";
 const STORAGE_ORS = "drivetimemap.openRouteServiceApiKey";
@@ -20,12 +21,17 @@ const state = {
   valhallaUrl: "",
   requestId: 0,
   abort: null,
+  suggestionTimer: 0,
+  suggestionAbort: null,
+  suggestionIndex: -1,
+  suggestions: [],
 };
 
 const els = {
   status: document.getElementById("status"),
   searchForm: document.getElementById("search-form"),
   search: document.getElementById("search"),
+  suggestions: document.getElementById("search-suggestions"),
   locate: document.getElementById("locate"),
   clear: document.getElementById("clear"),
   hours: document.getElementById("hours"),
@@ -228,41 +234,98 @@ async function computePerimeter() {
   }
 }
 
-function geocodeSearch(query) {
-  return new Promise((resolve, reject) => {
-    const geocoder = new google.maps.Geocoder();
-    geocoder.geocode({ address: query }, (results, status) => {
-      if (status === "OK" && results && results[0]) {
-        resolve(results[0]);
-        return;
-      }
-      if (status === "ZERO_RESULTS") {
-        reject(new Error("No place matched that search."));
-        return;
-      }
-      reject(new Error("Place search failed. Check that Geocoding API is enabled for this key."));
-    });
-  });
+function hideSuggestions() {
+  state.suggestions = [];
+  state.suggestionIndex = -1;
+  els.suggestions.hidden = true;
+  els.suggestions.innerHTML = "";
+  els.search.setAttribute("aria-expanded", "false");
 }
 
-function bindSearchAutocomplete() {
-  if (!google.maps.places || !google.maps.places.Autocomplete) {
+function renderSuggestions(places) {
+  state.suggestions = places;
+  state.suggestionIndex = -1;
+  els.suggestions.innerHTML = "";
+  if (!places.length) {
+    hideSuggestions();
     return;
   }
-  const autocomplete = new google.maps.places.Autocomplete(els.search, {
-    fields: ["geometry", "formatted_address", "name"],
+  places.forEach((place, index) => {
+    const item = document.createElement("li");
+    item.setAttribute("role", "option");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = place.label;
+    button.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      chooseSuggestion(index);
+    });
+    item.appendChild(button);
+    els.suggestions.appendChild(item);
   });
-  autocomplete.bindTo("bounds", state.map);
-  autocomplete.addListener("place_changed", () => {
-    const place = autocomplete.getPlace();
-    if (!place.geometry || !place.geometry.location) {
-      setStatus("error", "That place has no map location. Try a fuller address.");
-      return;
+  els.suggestions.hidden = false;
+  els.search.setAttribute("aria-expanded", "true");
+}
+
+function highlightSuggestion(index) {
+  const buttons = [...els.suggestions.querySelectorAll("button")];
+  buttons.forEach((button, buttonIndex) => {
+    button.setAttribute("aria-selected", buttonIndex === index ? "true" : "false");
+  });
+  state.suggestionIndex = index;
+}
+
+async function chooseSuggestion(index) {
+  const suggestion = state.suggestions[index];
+  if (!suggestion) {
+    return;
+  }
+  hideSuggestions();
+  els.search.value = suggestion.label;
+  setStatus("loading", "Looking up that place…");
+  try {
+    const place = await fetchPlaceDetails(suggestion.placeId, { apiKey: state.mapsKey });
+    setStart(place.lat, place.lng, place.label || suggestion.label);
+    await computePerimeter();
+  } catch (error) {
+    setStatus("error", error.message || "Place search failed.");
+  }
+}
+
+function scheduleAutocomplete() {
+  window.clearTimeout(state.suggestionTimer);
+  if (state.suggestionAbort) {
+    state.suggestionAbort.abort();
+  }
+  const query = els.search.value.trim();
+  if (query.length < 2 || !state.mapsKey) {
+    hideSuggestions();
+    return;
+  }
+  state.suggestionTimer = window.setTimeout(async () => {
+    const abort = new AbortController();
+    state.suggestionAbort = abort;
+    try {
+      const center = state.map ? state.map.getCenter() : null;
+      const places = await autocompletePlaces(query, {
+        apiKey: state.mapsKey,
+        bias: center ? { lat: center.lat(), lng: center.lng() } : null,
+        signal: abort.signal,
+      });
+      if (els.search.value.trim() === query) {
+        renderSuggestions(places);
+      }
+    } catch (error) {
+      if (abort.signal.aborted) {
+        return;
+      }
+      hideSuggestions();
     }
-    const location = place.geometry.location;
-    setStart(location.lat(), location.lng(), place.formatted_address || place.name || els.search.value);
-    computePerimeter();
-  });
+  }, 250);
+}
+
+async function geocodeSearch(query) {
+  return geocodeAddress(query, { apiKey: state.mapsKey });
 }
 
 function initMap() {
@@ -281,7 +344,6 @@ function initMap() {
     setStart(event.latLng.lat(), event.latLng.lng(), "");
     computePerimeter();
   });
-  bindSearchAutocomplete();
   hideFallback();
   setStatus("empty", "Choose a starting point to see how far you can drive.");
 }
@@ -301,7 +363,6 @@ function loadGoogleMaps(apiKey) {
     const params = new URLSearchParams({
       key: apiKey,
       callback: callbackName,
-      libraries: "places",
       v: "weekly",
     });
     script.src = `https://maps.googleapis.com/maps/api/js?${params.toString()}`;
@@ -352,8 +413,32 @@ function bindUi() {
   els.clear.addEventListener("click", () => {
     clearStart();
   });
+  els.search.addEventListener("input", () => {
+    scheduleAutocomplete();
+  });
+  els.search.addEventListener("keydown", (event) => {
+    if (els.suggestions.hidden || !state.suggestions.length) {
+      return;
+    }
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      highlightSuggestion(Math.min(state.suggestions.length - 1, state.suggestionIndex + 1));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      highlightSuggestion(Math.max(0, state.suggestionIndex - 1));
+    } else if (event.key === "Enter" && state.suggestionIndex >= 0) {
+      event.preventDefault();
+      chooseSuggestion(state.suggestionIndex);
+    } else if (event.key === "Escape") {
+      hideSuggestions();
+    }
+  });
+  els.search.addEventListener("blur", () => {
+    window.setTimeout(hideSuggestions, 120);
+  });
   els.searchForm.addEventListener("submit", async (event) => {
     event.preventDefault();
+    hideSuggestions();
     const query = els.search.value.trim();
     if (!query) {
       setStatus("error", "Enter a place or address to search.");
@@ -365,9 +450,8 @@ function bindUi() {
     }
     setStatus("loading", "Searching for that place…");
     try {
-      const result = await geocodeSearch(query);
-      const location = result.geometry.location;
-      setStart(location.lat(), location.lng(), result.formatted_address || query);
+      const place = await geocodeSearch(query);
+      setStart(place.lat, place.lng, place.label || query);
       await computePerimeter();
     } catch (error) {
       setStatus("error", error.message || "Place search failed.");

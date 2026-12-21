@@ -133,6 +133,48 @@ input[type="range"] {
   min-width: 0;
 }
 
+.search-field {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.suggestions {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: #17332e;
+  border: 1px solid rgba(244, 239, 228, 0.16);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  max-height: 220px;
+  overflow: auto;
+}
+
+.suggestions[hidden] {
+  display: none;
+}
+
+.suggestions button {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: var(--paper);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-weight: 500;
+}
+
+.suggestions button:hover,
+.suggestions button[aria-selected="true"] {
+  background: rgba(244, 239, 228, 0.1);
+}
+
 input[type="number"] {
   width: 84px;
   flex: 0 0 84px;

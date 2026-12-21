@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "python3 -m http.server 8080 --directory docs",
-    "test": "node --test tests/isochrone.test.mjs",
+    "test": "node --test tests/isochrone.test.mjs tests/places.test.mjs",
     "test:live": "node --test tests/live-valhalla.test.mjs"
   }
 }
