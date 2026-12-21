@@ -48,6 +48,9 @@ const els = {
   orsKey: document.getElementById("ors-key"),
   saveKeys: document.getElementById("save-keys"),
   closeKeys: document.getElementById("close-keys"),
+  app: document.getElementById("app"),
+  hideSettings: document.getElementById("hide-settings"),
+  showSettings: document.getElementById("show-settings"),
 };
 
 function setStatus(kind, message) {
@@ -328,6 +331,37 @@ async function geocodeSearch(query) {
   return geocodeAddress(query, { apiKey: state.mapsKey });
 }
 
+function resizeMap() {
+  if (!state.map || !window.google || !google.maps || !google.maps.event) {
+    return;
+  }
+  const center = state.map.getCenter();
+  const zoom = state.map.getZoom();
+  google.maps.event.trigger(state.map, "resize");
+  if (center) {
+    state.map.setCenter(center);
+  }
+  if (typeof zoom === "number") {
+    state.map.setZoom(zoom);
+  }
+}
+
+function setSettingsCollapsed(collapsed) {
+  els.app.classList.toggle("settings-collapsed", collapsed);
+  els.hideSettings.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  els.showSettings.hidden = !collapsed;
+  window.requestAnimationFrame(() => {
+    window.requestAnimationFrame(() => {
+      resizeMap();
+    });
+  });
+  if (collapsed) {
+    els.showSettings.focus();
+  } else {
+    els.hideSettings.focus();
+  }
+}
+
 function initMap() {
   state.map = new google.maps.Map(document.getElementById("map"), {
     center: DEFAULT_CENTER,
@@ -474,6 +508,21 @@ function bindUi() {
       { enableHighAccuracy: true, timeout: 12000 },
     );
   });
+  els.hideSettings.addEventListener("click", () => {
+    setSettingsCollapsed(true);
+  });
+  els.showSettings.addEventListener("click", () => {
+    setSettingsCollapsed(false);
+  });
+  window.addEventListener("resize", () => {
+    resizeMap();
+  });
+  if (window.ResizeObserver) {
+    const mapBox = document.getElementById("map");
+    new ResizeObserver(() => {
+      resizeMap();
+    }).observe(mapBox);
+  }
   els.openKeys.addEventListener("click", openDialog);
   els.fallbackKeys.addEventListener("click", openDialog);
   els.closeKeys.addEventListener("click", closeDialog);

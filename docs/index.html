@@ -12,14 +12,19 @@
     <link rel="stylesheet" href="./css/app.css" />
   </head>
   <body>
-    <div class="app">
-      <aside class="panel">
-        <div class="brand">
-          <img src="./favicon.svg" alt="" />
-          <div>
-            <h1>DriveTimeMap</h1>
-            <p>Reachable area by car</p>
+    <div class="app" id="app">
+      <aside class="panel" id="settings-panel">
+        <div class="panel-toolbar">
+          <div class="brand">
+            <img src="./favicon.svg" alt="" />
+            <div>
+              <h1>DriveTimeMap</h1>
+              <p>Reachable area by car</p>
+            </div>
           </div>
+          <button id="hide-settings" class="secondary" type="button" aria-expanded="true" aria-controls="settings-panel">
+            Hide settings
+          </button>
         </div>
 
         <p class="lede">
@@ -83,6 +88,9 @@
       </aside>
 
       <main class="map-wrap">
+        <button id="show-settings" class="show-settings" type="button" hidden aria-controls="settings-panel">
+          Show settings
+        </button>
         <div id="map" aria-label="Google Map"></div>
         <div id="map-fallback" class="map-fallback" role="alert">
           <div class="fallback-card">

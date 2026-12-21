@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.location.Geocoder
 import android.os.Bundle
+import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
@@ -43,6 +44,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusView: TextView
     private lateinit var computeButton: Button
     private lateinit var mapFallback: TextView
+    private lateinit var settingsBody: View
+    private lateinit var toggleSettings: Button
+    private var settingsCollapsed = false
 
     private val locationPermission = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -67,8 +71,13 @@ class MainActivity : AppCompatActivity() {
         statusView = findViewById(R.id.status)
         computeButton = findViewById(R.id.computeButton)
         mapFallback = findViewById(R.id.mapFallback)
+        settingsBody = findViewById(R.id.settingsBody)
+        toggleSettings = findViewById(R.id.toggleSettings)
 
         bindControls()
+        if (savedInstanceState?.getBoolean("settingsCollapsed") == true) {
+            setSettingsCollapsed(true)
+        }
 
         if (BuildConfig.MAPS_API_KEY.isBlank()) {
             mapFallback.visibility = android.view.View.VISIBLE
@@ -88,6 +97,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("settingsCollapsed", settingsCollapsed)
+    }
+
     override fun onDestroy() {
         executor.shutdownNow()
         super.onDestroy()
@@ -98,6 +112,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.locateButton).setOnClickListener { requestLocation() }
         findViewById<Button>(R.id.clearButton).setOnClickListener { clearStart() }
         computeButton.setOnClickListener { computePerimeter() }
+        toggleSettings.setOnClickListener { setSettingsCollapsed(!settingsCollapsed) }
 
         searchField.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
@@ -295,6 +310,14 @@ class MainActivity : AppCompatActivity() {
         hoursField.setText((totalMinutes / 60).toString())
         minutesField.setText((totalMinutes % 60).toString())
         minutesSeek.progress = ((totalMinutes - DriveTimeLimits.MIN_MINUTES) / 5).coerceIn(0, minutesSeek.max)
+    }
+
+    private fun setSettingsCollapsed(collapsed: Boolean) {
+        settingsCollapsed = collapsed
+        settingsBody.visibility = if (collapsed) View.GONE else View.VISIBLE
+        toggleSettings.setText(if (collapsed) R.string.show_settings else R.string.hide_settings)
+        findViewById<View>(R.id.panel).requestLayout()
+        supportFragmentManager.findFragmentById(R.id.map)?.view?.requestLayout()
     }
 
     private fun setStatus(message: String) {

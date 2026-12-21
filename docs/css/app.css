@@ -49,10 +49,46 @@ body {
   gap: 16px;
 }
 
+.panel-toolbar {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.panel-toolbar .secondary {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .brand {
   display: flex;
   gap: 12px;
   align-items: center;
+  min-width: 0;
+}
+
+.app.settings-collapsed {
+  grid-template-columns: 1fr;
+}
+
+.app.settings-collapsed .panel {
+  display: none;
+}
+
+.show-settings {
+  position: absolute;
+  z-index: 4;
+  top: 12px;
+  left: 12px;
+  background: #16302b;
+  color: var(--paper);
+  box-shadow: var(--shadow);
+}
+
+.show-settings[hidden] {
+  display: none;
 }
 
 .brand img {
@@ -375,5 +411,14 @@ button:disabled {
 
   .lede {
     display: none;
+  }
+
+  .app.settings-collapsed {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr;
+  }
+
+  .app.settings-collapsed .map-wrap {
+    min-height: 100dvh;
   }
 }
