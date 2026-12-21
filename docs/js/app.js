@@ -9,7 +9,16 @@ import { autocompletePlaces, fetchPlaceDetails, geocodeAddress } from "./places.
 
 const STORAGE_MAPS = "drivetimemap.googleMapsApiKey";
 const STORAGE_ORS = "drivetimemap.openRouteServiceApiKey";
-const DEFAULT_CENTER = { lat: 44.4268, lng: 26.1025 };
+// Wide view used only when the current location is unavailable.
+// This is not treated as the user's location, and no start is placed here.
+const FALLBACK_VIEW = { center: { lat: 20, lng: 0 }, zoom: 2 };
+const LOCATION_ZOOM = 12;
+const LOCATION_FALLBACK_STATUS =
+  "Location permission was denied or the device location is unavailable. The map is showing a wide view, not your location. Search for a place, click the map, or try Use my location.";
+const LOCATION_UNSUPPORTED_STATUS =
+  "This browser cannot share a device location. The map is showing a wide view, not your location. Search for a place or click the map.";
+const LOCATION_READY_STATUS =
+  "Starting point is your current location. Show the reachable area when ready.";
 
 const state = {
   map: null,
@@ -51,6 +60,7 @@ const els = {
   app: document.getElementById("app"),
   hideSettings: document.getElementById("hide-settings"),
   showSettings: document.getElementById("show-settings"),
+  locationBanner: document.getElementById("location-banner"),
 };
 
 function setStatus(kind, message) {
@@ -124,7 +134,13 @@ function clearStart() {
   setStatus("empty", "Choose a starting point to see how far you can drive.");
 }
 
-function setStart(lat, lng, label) {
+function hideLocationBanner() {
+  els.locationBanner.hidden = true;
+  els.locationBanner.textContent = "";
+}
+
+function setStart(lat, lng, label, zoom) {
+  hideLocationBanner();
   state.start = { lat, lng, label: label || "" };
   if (!state.map) {
     return;
@@ -139,9 +155,65 @@ function setStart(lat, lng, label) {
     state.marker.setPosition({ lat, lng });
   }
   state.map.panTo({ lat, lng });
+  if (typeof zoom === "number") {
+    state.map.setZoom(zoom);
+  }
   if (label) {
     els.search.value = label;
   }
+}
+
+function showWideFallback(message) {
+  if (state.start || !state.map) {
+    return;
+  }
+  state.map.setCenter(FALLBACK_VIEW.center);
+  state.map.setZoom(FALLBACK_VIEW.zoom);
+  els.locationBanner.hidden = false;
+  els.locationBanner.textContent = message;
+  setStatus("empty", message);
+}
+
+function applyCurrentLocation(lat, lng, announceReady) {
+  if (state.start) {
+    return false;
+  }
+  setStart(lat, lng, "Current location", LOCATION_ZOOM);
+  if (announceReady) {
+    setStatus("empty", LOCATION_READY_STATUS);
+  }
+  return true;
+}
+
+function readCurrentLocation(onSuccess, onFailure) {
+  if (!navigator.geolocation) {
+    onFailure("unsupported");
+    return;
+  }
+  navigator.geolocation.getCurrentPosition(
+    (position) => {
+      onSuccess(position.coords.latitude, position.coords.longitude);
+    },
+    () => {
+      onFailure("unavailable");
+    },
+    { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 },
+  );
+}
+
+function locateOnOpen() {
+  if (!state.map) {
+    return;
+  }
+  setStatus("loading", "Finding your current location…");
+  readCurrentLocation(
+    (lat, lng) => {
+      applyCurrentLocation(lat, lng, true);
+    },
+    (reason) => {
+      showWideFallback(reason === "unsupported" ? LOCATION_UNSUPPORTED_STATUS : LOCATION_FALLBACK_STATUS);
+    },
+  );
 }
 
 function drawPolygons(polygons) {
@@ -364,8 +436,8 @@ function setSettingsCollapsed(collapsed) {
 
 function initMap() {
   state.map = new google.maps.Map(document.getElementById("map"), {
-    center: DEFAULT_CENTER,
-    zoom: 12,
+    center: FALLBACK_VIEW.center,
+    zoom: FALLBACK_VIEW.zoom,
     mapTypeControl: false,
     streetViewControl: false,
     fullscreenControl: true,
@@ -379,7 +451,7 @@ function initMap() {
     computePerimeter();
   });
   hideFallback();
-  setStatus("empty", "Choose a starting point to see how far you can drive.");
+  locateOnOpen();
 }
 
 function loadGoogleMaps(apiKey) {
@@ -493,19 +565,26 @@ function bindUi() {
   });
   els.locate.addEventListener("click", () => {
     if (!navigator.geolocation) {
-      setStatus("error", "This browser cannot share a device location.");
+      if (!state.start) {
+        showWideFallback(LOCATION_UNSUPPORTED_STATUS);
+      } else {
+        setStatus("error", "This browser cannot share a device location.");
+      }
       return;
     }
     setStatus("loading", "Reading the device location…");
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setStart(position.coords.latitude, position.coords.longitude, "Current location");
+    readCurrentLocation(
+      (lat, lng) => {
+        setStart(lat, lng, "Current location", LOCATION_ZOOM);
         computePerimeter();
       },
       () => {
-        setStatus("error", "Location permission was denied or the device location is unavailable.");
+        if (!state.start) {
+          showWideFallback(LOCATION_FALLBACK_STATUS);
+        } else {
+          setStatus("error", "Location permission was denied or the device location is unavailable.");
+        }
       },
-      { enableHighAccuracy: true, timeout: 12000 },
     );
   });
   els.hideSettings.addEventListener("click", () => {

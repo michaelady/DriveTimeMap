@@ -13,8 +13,9 @@ Owner: Adrian Voinea (`michaelady`).
 
 On the website and in the Android app you can:
 
-- see a Google Map
-- set the start by clicking or tapping the map, searching for a place or address, or using the device location
+- see a Google Map that opens on the current location and uses that point as the start
+- if location permission is denied or the location is unavailable, see a wide map view that is not treated as the current location
+- set or change the start by clicking or tapping the map, searching for a place or address, or using the device location
 - choose a driving time from 5 minutes to 10 hours, using hours and minutes (default 15 minutes)
 - draw the reachable perimeter for that time
 - hide the settings panel so the map can use the freed space, then show the settings again

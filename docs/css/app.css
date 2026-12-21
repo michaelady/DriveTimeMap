@@ -49,6 +49,10 @@ body {
   gap: 16px;
 }
 
+.panel > * {
+  flex-shrink: 0;
+}
+
 .panel-toolbar {
   display: flex;
   gap: 12px;
@@ -263,6 +267,26 @@ button:disabled {
   border-radius: 12px;
   background: rgba(8, 18, 16, 0.35);
   color: var(--paper);
+  overflow-wrap: anywhere;
+}
+
+.location-banner {
+  position: absolute;
+  z-index: 3;
+  left: 12px;
+  right: 12px;
+  bottom: 28px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(16, 35, 31, 0.92);
+  color: var(--paper);
+  box-shadow: var(--shadow);
+  line-height: 1.4;
+}
+
+.location-banner[hidden] {
+  display: none;
 }
 
 .status[data-kind="error"] {
@@ -411,6 +435,11 @@ button:disabled {
 
   .lede {
     display: none;
+  }
+
+  .location-banner {
+    top: 12px;
+    bottom: auto;
   }
 
   .app.settings-collapsed {

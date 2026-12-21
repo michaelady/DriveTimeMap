@@ -12,5 +12,8 @@
     <string name="hide_settings">Hide settings</string>
     <string name="show_settings">Show settings</string>
     <string name="empty_status">Choose a starting point to see how far you can drive.</string>
+    <string name="finding_location">Finding your current location…</string>
+    <string name="started_at_location">Starting point is your current location. Show the reachable area when ready.</string>
+    <string name="location_fallback">Location permission was denied or the device location is unavailable. The map is showing a wide view, not your location. Search for a place, tap the map, or try Use my location.</string>
     <string name="missing_key">Add a Google Maps API key in android/local.properties as MAPS_API_KEY, then rebuild.</string>
 </resources>

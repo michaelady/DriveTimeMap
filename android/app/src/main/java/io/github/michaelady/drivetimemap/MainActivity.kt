@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.SupportMapFragment
@@ -27,6 +28,13 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
+    private companion object {
+        const val FALLBACK_LAT = 20.0
+        const val FALLBACK_LNG = 0.0
+        const val FALLBACK_ZOOM = 2f
+        const val LOCATION_ZOOM = 12f
+    }
+
     private val executor = Executors.newSingleThreadExecutor()
     private val isochroneClient = IsochroneClient()
     private val drawnPolygons = mutableListOf<Polygon>()
@@ -47,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var settingsBody: View
     private lateinit var toggleSettings: Button
     private var settingsCollapsed = false
+    private var pendingLocationCompute = false
 
     private val locationPermission = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -54,9 +63,14 @@ class MainActivity : AppCompatActivity() {
         val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (granted) {
-            readDeviceLocation()
-        } else {
+            readDeviceLocation(
+                computeAfter = pendingLocationCompute,
+                onlyIfNoStart = !pendingLocationCompute,
+            )
+        } else if (pendingLocationCompute && start != null) {
             setStatus("Location permission was denied or the device location is unavailable.")
+        } else {
+            showLocationFallback()
         }
     }
 
@@ -89,11 +103,13 @@ class MainActivity : AppCompatActivity() {
         mapFragment.getMapAsync { map ->
             googleMap = map
             map.uiSettings.isMapToolbarEnabled = false
-            map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(44.4268, 26.1025), 12f))
+            map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(FALLBACK_LAT, FALLBACK_LNG), FALLBACK_ZOOM))
             map.setOnMapClickListener { point ->
                 setStart(point, "")
                 computePerimeter()
             }
+            setStatus(getString(R.string.finding_location))
+            requestLocation(computeAfter = false)
         }
     }
 
@@ -109,7 +125,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun bindControls() {
         findViewById<Button>(R.id.searchButton).setOnClickListener { searchPlace() }
-        findViewById<Button>(R.id.locateButton).setOnClickListener { requestLocation() }
+        findViewById<Button>(R.id.locateButton).setOnClickListener { requestLocation(computeAfter = true) }
         findViewById<Button>(R.id.clearButton).setOnClickListener { clearStart() }
         computeButton.setOnClickListener { computePerimeter() }
         toggleSettings.setOnClickListener { setSettingsCollapsed(!settingsCollapsed) }
@@ -167,11 +183,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun requestLocation() {
+    private fun requestLocation(computeAfter: Boolean) {
+        pendingLocationCompute = computeAfter
         val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
         val coarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION)
         if (fine == PackageManager.PERMISSION_GRANTED || coarse == PackageManager.PERMISSION_GRANTED) {
-            readDeviceLocation()
+            readDeviceLocation(computeAfter = computeAfter, onlyIfNoStart = !computeAfter)
         } else {
             locationPermission.launch(
                 arrayOf(
@@ -182,25 +199,51 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun readDeviceLocation() {
-        setStatus("Reading the device location…")
+    private fun readDeviceLocation(computeAfter: Boolean, onlyIfNoStart: Boolean) {
+        setStatus(if (computeAfter) "Reading the device location…" else getString(R.string.finding_location))
         val client = LocationServices.getFusedLocationProviderClient(this)
         try {
-            client.lastLocation
+            client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
                 .addOnSuccessListener { location ->
                     if (location == null) {
-                        setStatus("The device location is unavailable right now.")
-                    } else {
-                        setStart(LatLng(location.latitude, location.longitude), "Current location")
-                        computePerimeter()
+                        if (onlyIfNoStart && start == null) {
+                            showLocationFallback()
+                        } else {
+                            setStatus("The device location is unavailable right now.")
+                        }
+                    } else if (!onlyIfNoStart || start == null) {
+                        val point = LatLng(location.latitude, location.longitude)
+                        setStart(point, "Current location", LOCATION_ZOOM)
+                        if (computeAfter) {
+                            computePerimeter()
+                        } else {
+                            setStatus(getString(R.string.started_at_location))
+                        }
                     }
                 }
                 .addOnFailureListener {
-                    setStatus("The device location is unavailable right now.")
+                    if (onlyIfNoStart && start == null) {
+                        showLocationFallback()
+                    } else {
+                        setStatus("The device location is unavailable right now.")
+                    }
                 }
         } catch (_: SecurityException) {
-            setStatus("Location permission was denied or the device location is unavailable.")
+            if (start == null) {
+                showLocationFallback()
+            } else {
+                setStatus("Location permission was denied or the device location is unavailable.")
+            }
         }
+    }
+
+    private fun showLocationFallback() {
+        if (start != null) {
+            setStatus(getString(R.string.location_fallback))
+            return
+        }
+        googleMap?.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(FALLBACK_LAT, FALLBACK_LNG), FALLBACK_ZOOM))
+        setStatus(getString(R.string.location_fallback))
     }
 
     private fun computePerimeter() {
@@ -280,7 +323,7 @@ class MainActivity : AppCompatActivity() {
         map.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds.build(), 80))
     }
 
-    private fun setStart(point: LatLng, label: String) {
+    private fun setStart(point: LatLng, label: String, zoom: Float? = null) {
         start = point
         startLabel = label
         if (label.isNotBlank()) {
@@ -289,7 +332,11 @@ class MainActivity : AppCompatActivity() {
         val map = googleMap ?: return
         marker?.remove()
         marker = map.addMarker(MarkerOptions().position(point).title("Starting point"))
-        map.animateCamera(CameraUpdateFactory.newLatLng(point))
+        if (zoom != null) {
+            map.animateCamera(CameraUpdateFactory.newLatLngZoom(point, zoom))
+        } else {
+            map.animateCamera(CameraUpdateFactory.newLatLng(point))
+        }
     }
 
     private fun clearStart() {
