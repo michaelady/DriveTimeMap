@@ -30,16 +30,22 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <LinearLayout
+    <ScrollView
         android:id="@+id/panel"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:background="@color/panel"
-        android:orientation="vertical"
-        android:padding="16dp"
+        app:layout_constrainedHeight="true"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintHeight_max="420dp"
         app:layout_constraintStart_toStartOf="parent">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -203,6 +209,123 @@
                 android:text="@string/compute" />
 
             <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/stay_note"
+                android:textColor="@color/paper" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <CheckBox
+                    android:id="@+id/stayHotel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="@string/stay_hotel"
+                    android:textColor="@color/paper" />
+
+                <CheckBox
+                    android:id="@+id/stayGuesthouse"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="@string/stay_guesthouse"
+                    android:textColor="@color/paper" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <CheckBox
+                    android:id="@+id/stayApartment"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="@string/stay_apartment"
+                    android:textColor="@color/paper" />
+
+                <CheckBox
+                    android:id="@+id/stayHostel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="@string/stay_hostel"
+                    android:textColor="@color/paper" />
+
+                <CheckBox
+                    android:id="@+id/stayChalet"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="@string/stay_chalet"
+                    android:textColor="@color/paper" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/stayKeyword"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="@string/stay_keyword_hint"
+                android:inputType="text"
+                android:maxLines="1"
+                android:textColor="@color/paper"
+                android:textColorHint="#CCF4EFE4" />
+
+            <Button
+                android:id="@+id/findStaysButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/find_stays" />
+
+            <LinearLayout
+                android:id="@+id/stayAreaLinks"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <Button
+                    android:id="@+id/stayBookingArea"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/stay_booking_area" />
+
+                <Button
+                    android:id="@+id/stayAirbnbArea"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/stay_airbnb_area" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/stayGoogleArea"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/stay_google_area"
+                android:visibility="gone" />
+
+            <ScrollView
+                android:id="@+id/stayListScroll"
+                android:layout_width="match_parent"
+                android:layout_height="160dp"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/stayList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
+
+            <TextView
                 android:id="@+id/status"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -211,4 +334,5 @@
                 android:textColor="@color/paper" />
         </LinearLayout>
     </LinearLayout>
+    </ScrollView>
 </androidx.constraintlayout.widget.ConstraintLayout>

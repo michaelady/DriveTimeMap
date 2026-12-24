@@ -7,6 +7,7 @@ import {
   splitMinutes,
 } from "./isochrone.js";
 import { autocompletePlaces, fetchPlaceDetails, geocodeAddress } from "./places.js";
+import { searchAccommodations } from "./accommodation.js";
 
 const STORAGE_MAPS = "drivetimemap.googleMapsApiKey";
 const STORAGE_ORS = "drivetimemap.openRouteServiceApiKey";
@@ -26,6 +27,12 @@ const state = {
   map: null,
   marker: null,
   polygons: [],
+  perimeter: [],
+  stays: [],
+  stayMarkers: [],
+  selectedStayId: "",
+  stayInfo: null,
+  stayAbort: null,
   start: null,
   mode: "drive",
   mapsKey: "",
@@ -73,6 +80,12 @@ const els = {
   introSkip: document.getElementById("intro-skip"),
   introBack: document.getElementById("intro-back"),
   introNext: document.getElementById("intro-next"),
+  findStays: document.getElementById("find-stays"),
+  stayKeyword: document.getElementById("stay-keyword"),
+  stayTypes: document.getElementById("stay-types"),
+  stayList: document.getElementById("stay-list"),
+  stayDetail: document.getElementById("stay-detail"),
+  stayAreaLinks: document.getElementById("stay-area-links"),
 };
 
 function setStatus(kind, message) {
@@ -134,6 +147,30 @@ function clearPolygons() {
     polygon.setMap(null);
   }
   state.polygons = [];
+  state.perimeter = [];
+  clearStays();
+}
+
+function clearStays() {
+  if (state.stayAbort) {
+    state.stayAbort.abort();
+    state.stayAbort = null;
+  }
+  for (const marker of state.stayMarkers) {
+    marker.setMap(null);
+  }
+  state.stayMarkers = [];
+  state.stays = [];
+  state.selectedStayId = "";
+  if (state.stayInfo) {
+    state.stayInfo.close();
+  }
+  els.stayList.hidden = true;
+  els.stayList.replaceChildren();
+  els.stayDetail.hidden = true;
+  els.stayDetail.replaceChildren();
+  els.stayAreaLinks.hidden = true;
+  els.stayAreaLinks.replaceChildren();
 }
 
 function clearStart() {
@@ -228,12 +265,32 @@ function locateOnOpen() {
   );
 }
 
-function drawPolygons(polygons) {
-  clearPolygons();
+function perimeterBounds() {
   const bounds = new google.maps.LatLngBounds();
   if (state.start) {
     bounds.extend(state.start);
   }
+  for (const shape of state.perimeter) {
+    for (const point of shape.outer || []) {
+      bounds.extend(point);
+    }
+  }
+  return bounds;
+}
+
+function fitPerimeter() {
+  if (!state.map || !state.perimeter.length) {
+    return;
+  }
+  const bounds = perimeterBounds();
+  if (!bounds.isEmpty()) {
+    state.map.fitBounds(bounds, 36);
+  }
+}
+
+function drawPolygons(polygons) {
+  clearPolygons();
+  state.perimeter = polygons;
   for (const shape of polygons) {
     const paths = [shape.outer, ...shape.holes];
     const polygon = new google.maps.Polygon({
@@ -247,13 +304,8 @@ function drawPolygons(polygons) {
       clickable: false,
     });
     state.polygons.push(polygon);
-    for (const point of shape.outer) {
-      bounds.extend(point);
-    }
   }
-  if (!bounds.isEmpty()) {
-    state.map.fitBounds(bounds, 48);
-  }
+  fitPerimeter();
 }
 
 async function computePerimeter() {
@@ -317,7 +369,7 @@ async function computePerimeter() {
     els.attribution.append(contact, ".");
     const startLabel = state.start.label ? ` from ${state.start.label}` : "";
     const reachable = `Highlighted area is reachable by ${modeLabel(state.mode)} within ${formatDriveTime(minutes.minutes)}${startLabel}.`;
-    setStatus("ok", result.note ? `${result.note} ${reachable}` : reachable);
+    setStatus("ok", `${result.note ? `${result.note} ` : ""}${reachable} Find accommodation to list places to stay inside this area.`);
   } catch (error) {
     if (abort.signal.aborted || requestId !== state.requestId) {
       return;
@@ -433,6 +485,10 @@ function resizeMap() {
   const center = state.map.getCenter();
   const zoom = state.map.getZoom();
   google.maps.event.trigger(state.map, "resize");
+  if (state.perimeter.length) {
+    fitPerimeter();
+    return;
+  }
   if (center) {
     state.map.setCenter(center);
   }
@@ -514,6 +570,208 @@ function closeDialog() {
   els.dialog.hidden = true;
 }
 
+function selectedStayTypes() {
+  return [...els.stayTypes.querySelectorAll("input:checked")].map((input) => input.value);
+}
+
+function addStayLink(container, href, label) {
+  if (!href) {
+    return;
+  }
+  const link = document.createElement("a");
+  link.href = href;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = label;
+  container.appendChild(link);
+}
+
+function renderAreaLinks(links) {
+  els.stayAreaLinks.replaceChildren();
+  if (!links) {
+    els.stayAreaLinks.hidden = true;
+    return;
+  }
+  const note = document.createElement("p");
+  note.className = "stay-note";
+  note.textContent = "Open live prices and availability for this area:";
+  els.stayAreaLinks.appendChild(note);
+  addStayLink(els.stayAreaLinks, links.booking, "Booking.com area");
+  addStayLink(els.stayAreaLinks, links.airbnb, "Airbnb area");
+  addStayLink(els.stayAreaLinks, links.googleHotels, "Google Maps hotels");
+  els.stayAreaLinks.hidden = false;
+}
+
+function renderStayDetail(stay) {
+  els.stayDetail.replaceChildren();
+  if (!stay) {
+    els.stayDetail.hidden = true;
+    return;
+  }
+  const title = document.createElement("strong");
+  title.textContent = stay.name;
+  const meta = document.createElement("p");
+  const bits = [stay.typeLabel];
+  if (stay.stars) {
+    bits.push(`${stay.stars} stars`);
+  }
+  if (stay.address) {
+    bits.push(stay.address);
+  } else if (stay.area) {
+    bits.push(stay.area);
+  }
+  if (stay.fromStart) {
+    bits.push(stay.fromStart);
+  }
+  bits.push("Source: OpenStreetMap");
+  meta.textContent = bits.join(" · ");
+  const note = document.createElement("p");
+  note.textContent = "Guest ratings, live prices, and booking are on the accommodation sites.";
+  const links = document.createElement("div");
+  links.className = "stay-links";
+  addStayLink(links, stay.links.googleMaps, "Google Maps location");
+  addStayLink(links, stay.links.googleHotels, "Google Maps hotels");
+  addStayLink(links, stay.links.booking, "Booking.com");
+  addStayLink(links, stay.links.airbnb, "Airbnb");
+  addStayLink(links, stay.links.website, "Property website");
+  els.stayDetail.append(title, meta, note, links);
+  els.stayDetail.hidden = false;
+}
+
+function selectStay(stayId, pan) {
+  const stay = state.stays.find((item) => item.id === stayId);
+  state.selectedStayId = stay ? stay.id : "";
+  for (const button of els.stayList.querySelectorAll(".stay-item")) {
+    button.setAttribute("aria-selected", button.dataset.stayId === state.selectedStayId ? "true" : "false");
+  }
+  renderStayDetail(stay || null);
+  const marker = state.stayMarkers.find((item) => item.stayId === stayId);
+  if (stay && marker && state.map) {
+    if (pan) {
+      state.map.panTo({ lat: stay.lat, lng: stay.lng });
+    }
+    if (!state.stayInfo) {
+      state.stayInfo = new google.maps.InfoWindow({ maxWidth: 280 });
+    }
+    const content = document.createElement("div");
+    content.className = "stay-info";
+    content.textContent = `${stay.name} · ${stay.typeLabel}`;
+    state.stayInfo.setContent(content);
+    state.stayInfo.open({ map: state.map, anchor: marker });
+    const selectedButton = els.stayList.querySelector(`[data-stay-id="${CSS.escape(stay.id)}"]`);
+    if (selectedButton) {
+      selectedButton.scrollIntoView({ block: "nearest" });
+    }
+  }
+}
+
+function renderStays(result) {
+  state.stays = result.stays;
+  for (const marker of state.stayMarkers) {
+    marker.setMap(null);
+  }
+  state.stayMarkers = [];
+  els.stayList.replaceChildren();
+  renderAreaLinks(result.areaLinks);
+  if (!result.stays.length) {
+    els.stayList.hidden = true;
+    renderStayDetail(null);
+    return;
+  }
+  for (const stay of result.stays) {
+    const marker = new google.maps.Marker({
+      map: state.map,
+      position: { lat: stay.lat, lng: stay.lng },
+      title: stay.name,
+      icon: {
+        path: google.maps.SymbolPath.CIRCLE,
+        scale: 7,
+        fillColor: "#c9840a",
+        fillOpacity: 1,
+        strokeColor: "#1b1404",
+        strokeWeight: 1,
+      },
+    });
+    marker.stayId = stay.id;
+    marker.addListener("click", () => {
+      selectStay(stay.id, false);
+    });
+    state.stayMarkers.push(marker);
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "stay-item";
+    button.dataset.stayId = stay.id;
+    button.setAttribute("aria-selected", "false");
+    const name = document.createElement("span");
+    name.textContent = stay.name;
+    const detail = document.createElement("small");
+    detail.textContent = [stay.typeLabel, stay.stars ? `${stay.stars} stars` : "", stay.fromStart].filter(Boolean).join(" · ");
+    button.append(name, detail);
+    button.addEventListener("click", () => {
+      selectStay(stay.id, true);
+    });
+    els.stayList.appendChild(button);
+  }
+  els.stayList.hidden = false;
+}
+
+async function findStays() {
+  if (!state.map) {
+    setStatus("error", "The map is not ready yet. Add a Google Maps API key first.");
+    return;
+  }
+  if (!state.perimeter.length) {
+    setStatus("empty", "Draw a reachable area before searching for accommodation.");
+    return;
+  }
+  const typeIds = selectedStayTypes();
+  if (!typeIds.length) {
+    setStatus("error", "Choose at least one accommodation type.");
+    return;
+  }
+  if (state.stayAbort) {
+    state.stayAbort.abort();
+  }
+  const abort = new AbortController();
+  state.stayAbort = abort;
+  els.findStays.disabled = true;
+  setStatus("loading", "Searching for accommodation inside the reachable area…");
+  try {
+    const result = await searchAccommodations({
+      polygons: state.perimeter,
+      start: state.start,
+      typeIds,
+      keyword: els.stayKeyword.value,
+      signal: abort.signal,
+    });
+    if (abort.signal.aborted) {
+      return;
+    }
+    renderStays(result);
+    if (!result.totalInside) {
+      setStatus("empty", "No OpenStreetMap accommodations of the chosen types are inside this reachable area.");
+      return;
+    }
+    const shown = result.stays.length;
+    const extra = result.totalInside > shown ? ` Showing the nearest ${shown}.` : "";
+    setStatus(
+      "ok",
+      `${result.totalInside} accommodation${result.totalInside === 1 ? "" : "s"} inside the reachable area.${extra} Pins are from OpenStreetMap. Live prices open on the accommodation sites.`,
+    );
+  } catch (error) {
+    if (abort.signal.aborted) {
+      return;
+    }
+    clearStays();
+    setStatus("error", error && error.message ? error.message : "Could not search for accommodation.");
+  } finally {
+    if (state.stayAbort === abort) {
+      els.findStays.disabled = false;
+    }
+  }
+}
+
 function setMode(mode) {
   state.mode = mode === "bike" || mode === "transit" ? mode : "drive";
   for (const button of els.modeButtons) {
@@ -574,6 +832,9 @@ function bindUi() {
   els.minutes.addEventListener("change", syncTypedTime);
   els.compute.addEventListener("click", () => {
     computePerimeter();
+  });
+  els.findStays.addEventListener("click", () => {
+    findStays();
   });
   for (const button of els.modeButtons) {
     button.addEventListener("click", () => {

@@ -1,11 +1,15 @@
 package io.github.michaelady.drivetimemap
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Geocoder
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
+import android.widget.CheckBox
 import android.widget.ImageView
+import android.widget.LinearLayout
 import androidx.appcompat.app.AlertDialog
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
@@ -20,6 +24,7 @@ import com.google.android.gms.location.Priority
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.SupportMapFragment
+import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
 import com.google.android.gms.maps.model.Marker
@@ -39,7 +44,15 @@ class MainActivity : AppCompatActivity() {
 
     private val executor = Executors.newSingleThreadExecutor()
     private val isochroneClient = IsochroneClient()
+    private val accommodationClient = AccommodationClient()
     private val drawnPolygons = mutableListOf<Polygon>()
+    private val stayMarkers = mutableListOf<Marker>()
+    private var perimeterPolygons: List<PerimeterPolygon> = emptyList()
+    private var stays: List<Stay> = emptyList()
+    private var staySearchSerial = 0
+    private var areaBookingUrl = ""
+    private var areaAirbnbUrl = ""
+    private var areaGoogleUrl = ""
 
     private var googleMap: GoogleMap? = null
     private var marker: Marker? = null
@@ -122,6 +135,16 @@ class MainActivity : AppCompatActivity() {
                 setStart(point, "")
                 computePerimeter()
             }
+            map.setOnMarkerClickListener { clicked ->
+                val stayId = clicked.tag as? String
+                val stay = stays.firstOrNull { it.id == stayId }
+                if (stay != null) {
+                    showStayDetails(stay)
+                    true
+                } else {
+                    false
+                }
+            }
             setStatus(getString(R.string.finding_location))
             requestLocation(computeAfter = false)
         }
@@ -142,6 +165,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.locateButton).setOnClickListener { requestLocation(computeAfter = true) }
         findViewById<Button>(R.id.clearButton).setOnClickListener { clearStart() }
         computeButton.setOnClickListener { computePerimeter() }
+        findViewById<Button>(R.id.findStaysButton).setOnClickListener { findStays() }
+        findViewById<Button>(R.id.stayBookingArea).setOnClickListener { openUrl(areaBookingUrl) }
+        findViewById<Button>(R.id.stayAirbnbArea).setOnClickListener { openUrl(areaAirbnbUrl) }
+        findViewById<Button>(R.id.stayGoogleArea).setOnClickListener { openUrl(areaGoogleUrl) }
         toggleSettings.setOnClickListener { setSettingsCollapsed(!settingsCollapsed) }
         findViewById<Button>(R.id.helpButton).setOnClickListener { showIntro(stepWalkthrough = false) }
         modeDrive.setOnClickListener { setTravelMode("drive") }
@@ -308,6 +335,7 @@ class MainActivity : AppCompatActivity() {
                         return@runOnUiThread
                     }
                     drawPerimeter(map, origin, result)
+                    perimeterPolygons = result.polygons
                     val from = if (startLabel.isBlank()) "" else " from $startLabel"
                     val prefix = when {
                         result.note.isNotBlank() -> "${result.note} "
@@ -325,6 +353,7 @@ class MainActivity : AppCompatActivity() {
                         return@runOnUiThread
                     }
                     clearPolygons()
+                    perimeterPolygons = emptyList()
                     setStatus(error.message ?: "Could not compute the drive-time area.")
                     computeButton.isEnabled = true
                 }
@@ -378,6 +407,153 @@ class MainActivity : AppCompatActivity() {
     private fun clearPolygons() {
         drawnPolygons.forEach { it.remove() }
         drawnPolygons.clear()
+        perimeterPolygons = emptyList()
+        clearStays()
+    }
+
+    private fun clearStays() {
+        staySearchSerial += 1
+        stayMarkers.forEach { it.remove() }
+        stayMarkers.clear()
+        stays = emptyList()
+        findViewById<LinearLayout>(R.id.stayList).removeAllViews()
+        findViewById<View>(R.id.stayListScroll).visibility = View.GONE
+        findViewById<View>(R.id.stayAreaLinks).visibility = View.GONE
+        findViewById<View>(R.id.stayGoogleArea).visibility = View.GONE
+    }
+
+    private fun selectedStayTypes(): List<String> {
+        val types = mutableListOf<String>()
+        if (findViewById<CheckBox>(R.id.stayHotel).isChecked) types.add("hotel")
+        if (findViewById<CheckBox>(R.id.stayGuesthouse).isChecked) types.add("guesthouse")
+        if (findViewById<CheckBox>(R.id.stayApartment).isChecked) types.add("apartment")
+        if (findViewById<CheckBox>(R.id.stayHostel).isChecked) types.add("hostel")
+        if (findViewById<CheckBox>(R.id.stayChalet).isChecked) types.add("chalet")
+        return types
+    }
+
+    private fun findStays() {
+        val map = googleMap
+        val origin = start
+        if (map == null) {
+            setStatus(getString(R.string.missing_key))
+            return
+        }
+        if (perimeterPolygons.isEmpty() || origin == null) {
+            setStatus("Draw a reachable area before searching for accommodation.")
+            return
+        }
+        val typeIds = selectedStayTypes()
+        if (typeIds.isEmpty()) {
+            setStatus("Choose at least one accommodation type.")
+            return
+        }
+        val keyword = findViewById<EditText>(R.id.stayKeyword).text.toString()
+        val serial = ++staySearchSerial
+        val button = findViewById<Button>(R.id.findStaysButton)
+        button.isEnabled = false
+        setStatus("Searching for accommodation inside the reachable area…")
+        val polygons = perimeterPolygons
+        executor.execute {
+            try {
+                val result = accommodationClient.search(polygons, origin.latitude, origin.longitude, typeIds, keyword)
+                runOnUiThread {
+                    if (serial != staySearchSerial) {
+                        return@runOnUiThread
+                    }
+                    showStays(map, result)
+                    button.isEnabled = true
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    if (serial != staySearchSerial) {
+                        return@runOnUiThread
+                    }
+                    clearStays()
+                    setStatus(error.message ?: "Could not search for accommodation.")
+                    button.isEnabled = true
+                }
+            }
+        }
+    }
+
+    private fun showStays(map: GoogleMap, result: StaySearchResult) {
+        stayMarkers.forEach { it.remove() }
+        stayMarkers.clear()
+        stays = result.stays
+        val list = findViewById<LinearLayout>(R.id.stayList)
+        list.removeAllViews()
+        areaBookingUrl = result.bookingArea
+        areaAirbnbUrl = result.airbnbArea
+        areaGoogleUrl = result.googleHotelsArea
+        findViewById<View>(R.id.stayAreaLinks).visibility = View.VISIBLE
+        findViewById<View>(R.id.stayGoogleArea).visibility = View.VISIBLE
+        if (result.stays.isEmpty()) {
+            findViewById<View>(R.id.stayListScroll).visibility = View.GONE
+            setStatus("No OpenStreetMap accommodations of the chosen types are inside this reachable area.")
+            return
+        }
+        for (stay in result.stays) {
+            val stayMarker = map.addMarker(
+                MarkerOptions()
+                    .position(LatLng(stay.lat, stay.lng))
+                    .title(stay.name)
+                    .icon(BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_ORANGE)),
+            )
+            stayMarker?.tag = stay.id
+            if (stayMarker != null) {
+                stayMarkers.add(stayMarker)
+            }
+            val row = Button(this).apply {
+                text = listOf(stay.name, stay.typeLabel, stay.fromStart).filter { it.isNotBlank() }.joinToString(" · ")
+                setOnClickListener {
+                    googleMap?.animateCamera(CameraUpdateFactory.newLatLng(LatLng(stay.lat, stay.lng)))
+                    showStayDetails(stay)
+                }
+            }
+            list.addView(row)
+        }
+        findViewById<View>(R.id.stayListScroll).visibility = View.VISIBLE
+        val extra = if (result.totalInside > result.stays.size) " Showing the nearest ${result.stays.size}." else ""
+        setStatus(
+            "${result.totalInside} accommodation${if (result.totalInside == 1) "" else "s"} inside the reachable area.$extra Pins are from OpenStreetMap. Live prices open on the accommodation sites.",
+        )
+    }
+
+    private fun showStayDetails(stay: Stay) {
+        val bits = mutableListOf(stay.typeLabel)
+        if (stay.stars.isNotBlank()) bits.add("${stay.stars} stars")
+        if (stay.address.isNotBlank()) bits.add(stay.address) else if (stay.area.isNotBlank()) bits.add(stay.area)
+        if (stay.fromStart.isNotBlank()) bits.add(stay.fromStart)
+        bits.add("Source: OpenStreetMap")
+        bits.add("Guest ratings, live prices, and booking are on the accommodation sites.")
+        val builder = AlertDialog.Builder(this)
+            .setTitle(stay.name)
+            .setMessage(bits.joinToString("\n"))
+            .setPositiveButton("Google Maps") { _, _ -> openUrl(stay.links.googleMaps) }
+            .setNegativeButton("Booking.com") { _, _ -> openUrl(stay.links.booking) }
+            .setNeutralButton("More links") { _, _ -> showStayLinks(stay) }
+        builder.show()
+    }
+
+    private fun showStayLinks(stay: Stay) {
+        val labels = mutableListOf("Airbnb", "Google Maps hotels")
+        val urls = mutableListOf(stay.links.airbnb, stay.links.googleHotels)
+        if (stay.links.website.isNotBlank()) {
+            labels.add("Property website")
+            urls.add(stay.links.website)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(stay.name)
+            .setItems(labels.toTypedArray()) { _, index -> openUrl(urls[index]) }
+            .show()
+    }
+
+    private fun openUrl(url: String) {
+        if (url.isBlank()) {
+            return
+        }
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
 
     private fun showDriveTime(totalMinutes: Int) {

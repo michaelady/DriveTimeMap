@@ -20,6 +20,7 @@ On the website and in the Android app you can:
 - choose driving, public transport, or bike
 - choose a travel time from 5 minutes to 10 hours, using hours and minutes (default 15 minutes)
 - draw the reachable perimeter for that mode and time
+- search for accommodation inside that perimeter, see the places on the map and in a list, and open each listing on Booking.com, Airbnb, Google Maps, or the property website
 - hide the settings panel so the map can use the freed space, then show the settings again
 - see loading, error, and empty states on desktop and phone layouts
 
@@ -198,6 +199,7 @@ Release signing keys are not included. Create and store those yourself if you pu
 docs/                  GitHub Pages website
 docs/js/isochrone.js   Drive-time request and GeoJSON conversion
 docs/js/places.js      Geocoding API v4 and Places API (New) search
+docs/js/accommodation.js  OpenStreetMap accommodation search inside the perimeter
 android/               Kotlin Android app
 tests/                 Website perimeter tests
 scripts/inject-maps-key.mjs
@@ -212,4 +214,5 @@ scripts/inject-maps-key.mjs
 - Public transport uses the free Transitous service and is limited to 60 minutes. If that service has no usable connections for the start, the apps say so and do not draw a driving or bike area instead. The outline joins reachable stops, so it is coarser than a full transit isochrone.
 - Long sampled requests can take several seconds and depend on public demo servers.
 - Place search on the website uses Geocoding API v4 for an address lookup and Places API (New) for suggestions. The Android app looks up a typed place with the device Geocoder, which does not send the Maps key.
+- Accommodation pins come from OpenStreetMap through the public Overpass API, then only places whose coordinates fall inside the reachable perimeter are kept. The apps do not scrape Booking.com, Airbnb, or other booking sites, and they do not show prices. Live prices and availability open on those sites. Google Places lodging search can return ratings with the Maps demo key, but that key has a small daily quota, so it is not used for the accommodation list.
 - GitHub Pages cannot hide a browser Maps key. Referrer restrictions are required.

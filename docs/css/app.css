@@ -456,6 +456,83 @@ button:disabled {
   border-color: var(--line);
 }
 
+.stay-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.stay-types label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.9rem;
+  color: var(--paper);
+}
+
+.stay-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.stay-item,
+.stay-detail {
+  background: rgba(8, 18, 16, 0.35);
+  border: 1px solid rgba(244, 239, 228, 0.12);
+  border-radius: 12px;
+  padding: 10px 12px;
+  color: var(--paper);
+}
+
+.stay-item {
+  width: 100%;
+  text-align: left;
+  font-weight: 500;
+}
+
+.stay-item[aria-selected="true"] {
+  border-color: var(--amber);
+  background: rgba(201, 132, 10, 0.22);
+}
+
+.stay-item small,
+.stay-detail p,
+.stay-note {
+  display: block;
+  margin: 4px 0 0;
+  color: rgba(244, 239, 228, 0.78);
+  font-weight: 400;
+}
+
+.stay-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stay-links a {
+  color: #1b1404;
+  background: var(--amber);
+  border-radius: 10px;
+  padding: 7px 10px;
+  text-decoration: none;
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+
+.stay-info {
+  color: #10231f;
+  font: 600 13px/1.35 "Segoe UI", "Trebuchet MS", sans-serif;
+  max-width: 240px;
+  padding: 2px 16px 4px 0;
+  white-space: normal;
+}
+
 .legend {
   display: flex;
   align-items: center;
