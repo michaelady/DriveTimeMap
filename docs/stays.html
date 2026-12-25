@@ -54,9 +54,9 @@
         </div>
         <button class="primary" type="submit">Search stays</button>
       </form>
-    </header>
-
-    <div class="stays-layout">
+      <button id="toggle-filters" class="secondary filter-toggle" type="button" aria-expanded="true" aria-controls="filters">
+        Hide filters
+      </button>
       <aside class="stays-filters" id="filters">
         <section class="card">
           <span class="field-label">Reachable area</span>
@@ -117,11 +117,13 @@
           <p class="hint">Facility filters use OpenStreetMap tags. Those tags are incomplete for some places, so a missing tag hides the place while that filter is on.</p>
         </section>
       </aside>
+    </header>
 
+    <div class="stays-layout">
       <main class="stays-results">
         <div id="stay-status" class="status" data-kind="empty" role="status" aria-live="polite">Preparing accommodation search…</div>
         <div id="area-links" class="stay-links" hidden></div>
-        <p class="hint stays-honesty">Pins and details come from OpenStreetMap. Photos come from OpenStreetMap, Wikidata, or Wikimedia Commons when a real photo is available. Live prices and availability open on Booking.com, Airbnb, and Google Hotels with the chosen dates and guests.</p>
+        <p class="hint stays-honesty">Pins and details come from OpenStreetMap. Real photos come from OpenStreetMap, Wikidata, Wikipedia, or Wikimedia Commons when the name and location match. Google ratings appear when Places search returns them. A listing without a real photo shows an OpenStreetMap map thumbnail. Map tiles © OpenStreetMap contributors. Live prices and availability open on Booking.com, Airbnb, and Google Hotels with the chosen dates and guests.</p>
         <div id="stay-cards" class="stay-cards"></div>
       </main>
 

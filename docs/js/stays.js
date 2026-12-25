@@ -12,7 +12,8 @@ import {
 } from "./accommodation.js";
 import { fetchDriveTimePerimeter, formatDriveTime, modeLabel, normalizeMode } from "./isochrone.js";
 import { geocodeAddress } from "./places.js";
-import { resolveStayPhotos } from "./stay-photos.js";
+import { lookupAreaPlaces, matchPlace, placePhotoUrl } from "./stay-places.js";
+import { osmTile, resolveStayPhotos } from "./stay-photos.js";
 
 const STORAGE_MAPS = "drivetimemap.googleMapsApiKey";
 const STORAGE_TRIP = "drivetimemap.stayTrip";
@@ -63,6 +64,8 @@ const els = {
   areaLinks: document.getElementById("area-links"),
   areaNote: document.getElementById("area-note"),
   mapFallback: document.getElementById("map-fallback"),
+  filters: document.getElementById("filters"),
+  toggleFilters: document.getElementById("toggle-filters"),
 };
 
 function setStatus(kind, message) {
@@ -284,16 +287,22 @@ function photoBlock(stay) {
     wrap.appendChild(image);
     return wrap;
   }
-  const fallback = document.createElement("div");
-  fallback.className = "stay-photo-fallback";
-  const title = document.createElement("strong");
-  title.textContent = stay.typeLabel;
-  const note = document.createElement("span");
-  note.textContent = "Map preview · no photo";
-  const coords = document.createElement("span");
-  coords.textContent = `${stay.lat.toFixed(4)}, ${stay.lng.toFixed(4)}`;
-  fallback.append(title, note, coords);
-  wrap.appendChild(fallback);
+  const tile = osmTile(stay.lat, stay.lng);
+  const thumb = document.createElement("div");
+  thumb.className = "stay-map-thumb";
+  const image = document.createElement("img");
+  image.src = tile.url;
+  image.alt = `Map thumbnail for ${stay.name}`;
+  image.loading = "lazy";
+  const pin = document.createElement("span");
+  pin.className = "stay-map-pin";
+  pin.style.left = `${tile.pinX}%`;
+  pin.style.top = `${tile.pinY}%`;
+  const label = document.createElement("span");
+  label.className = "stay-map-label";
+  label.textContent = "Map · no photo";
+  thumb.append(image, pin, label);
+  wrap.appendChild(thumb);
   return wrap;
 }
 
@@ -320,6 +329,12 @@ function renderCards() {
       .filter(Boolean)
       .join(" · ");
     body.append(title, meta);
+    if (Number.isFinite(stay.googleRating)) {
+      const rating = document.createElement("p");
+      const reviews = Number.isFinite(stay.googleReviewCount) ? ` · ${stay.googleReviewCount} Google reviews` : "";
+      rating.textContent = `Google rating ${stay.googleRating.toFixed(1)}${reviews}`;
+      body.appendChild(rating);
+    }
     if (stay.description) {
       const description = document.createElement("p");
       description.textContent = stay.description;
@@ -340,11 +355,9 @@ function renderCards() {
       }
       body.appendChild(badges);
     }
-    if (stay.photoSource) {
-      const source = document.createElement("p");
-      source.textContent = `Photo: ${stay.photoSource}`;
-      body.appendChild(source);
-    }
+    const source = document.createElement("p");
+    source.textContent = stay.photoSource ? `Photo: ${stay.photoSource}` : "Map thumbnail · no photo found";
+    body.appendChild(source);
     const links = document.createElement("div");
     links.className = "stay-links";
     addLink(links, stay.links.booking, "Booking.com");
@@ -469,27 +482,80 @@ async function loadPhotos() {
   const abort = new AbortController();
   state.photoAbort = abort;
   try {
+    const taggedPhotos = await resolveStayPhotos(state.shown, { signal: abort.signal, includePublicSearch: false });
+    if (abort.signal.aborted) {
+      return;
+    }
+    const applyTagged = (stay) => {
+      const photo = taggedPhotos.get(stay.id);
+      if (photo) {
+        stay.photoUrl = photo.url;
+        stay.photoSource = photo.source;
+      }
+    };
+    state.shown.forEach(applyTagged);
+    state.inside.forEach(applyTagged);
+    renderCards();
     const photos = await resolveStayPhotos(state.shown, { signal: abort.signal });
     if (abort.signal.aborted) {
       return;
     }
-    let changed = false;
-    for (const stay of state.shown) {
+    let places = [];
+    try {
+      places = await lookupAreaPlaces({
+        start: state.start,
+        bounds: boundsOfPolygons(state.polygons),
+        apiKey: state.mapsKey,
+        signal: abort.signal,
+      });
+    } catch {
+      places = [];
+    }
+    if (abort.signal.aborted) {
+      return;
+    }
+    const applyPhoto = (stay) => {
       const photo = photos.get(stay.id);
       if (photo) {
         stay.photoUrl = photo.url;
         stay.photoSource = photo.source;
-        changed = true;
+      }
+      const place = matchPlace(stay, places);
+      if (place) {
+        if (Number.isFinite(place.rating)) {
+          stay.googleRating = place.rating;
+        }
+        if (Number.isFinite(place.reviewCount)) {
+          stay.googleReviewCount = place.reviewCount;
+        }
+        stay.placePhotoName = place.photoName || "";
+      }
+    };
+    state.shown.forEach(applyPhoto);
+    state.inside.forEach(applyPhoto);
+    renderCards();
+    const visiblePhotoCards = [...els.cards.querySelectorAll(".stay-card")].slice(0, 8);
+    for (const card of visiblePhotoCards) {
+      const stay = state.shown.find((item) => item.id === card.dataset.stayId);
+      if (!stay || stay.photoUrl || !stay.placePhotoName) {
+        continue;
+      }
+      try {
+        const url = await placePhotoUrl(stay.placePhotoName, state.mapsKey, fetch, abort.signal);
+        if (url) {
+          stay.photoUrl = url;
+          stay.photoSource = "Google Places";
+          const inside = state.inside.find((item) => item.id === stay.id);
+          if (inside) {
+            inside.photoUrl = url;
+            inside.photoSource = "Google Places";
+          }
+        }
+      } catch {
+        break;
       }
     }
-    for (const stay of state.inside) {
-      const photo = photos.get(stay.id);
-      if (photo) {
-        stay.photoUrl = photo.url;
-        stay.photoSource = photo.source;
-      }
-    }
-    if (changed) {
+    if (!abort.signal.aborted) {
       renderCards();
     }
   } catch {
@@ -595,11 +661,41 @@ function setAreaMode(mode) {
   }
 }
 
+function activeFilterCount() {
+  let count = 0;
+  if (state.areaMode === "periphery") {
+    count += 1;
+  }
+  const types = selectedValues(els.types);
+  if (types.length !== 5) {
+    count += 1;
+  }
+  count += selectedValues(els.facilities).length;
+  if (els.keyword.value.trim()) {
+    count += 1;
+  }
+  if (els.sort.value !== "distance") {
+    count += 1;
+  }
+  return count;
+}
+
+function setFiltersOpen(open) {
+  els.filters.hidden = !open;
+  els.toggleFilters.setAttribute("aria-expanded", open ? "true" : "false");
+  const count = activeFilterCount();
+  els.toggleFilters.textContent = open ? "Hide filters" : count ? `Filters (${count})` : "Filters";
+}
+
 function bindUi() {
   const dates = defaultStayDates();
   els.checkin.value = dates.checkin;
   els.checkout.value = dates.checkout;
   renderGuestValues();
+  setFiltersOpen(window.innerWidth > 1100);
+  els.toggleFilters.addEventListener("click", () => {
+    setFiltersOpen(els.filters.hidden);
+  });
 
   els.form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -618,11 +714,18 @@ function bindUi() {
       refreshLinks();
     });
   }
-  els.full.addEventListener("click", () => setAreaMode("full"));
-  els.periphery.addEventListener("click", () => setAreaMode("periphery"));
+  els.full.addEventListener("click", () => {
+    setAreaMode("full");
+    setFiltersOpen(!els.filters.hidden);
+  });
+  els.periphery.addEventListener("click", () => {
+    setAreaMode("periphery");
+    setFiltersOpen(!els.filters.hidden);
+  });
   els.updateArea.addEventListener("click", () => updateArea());
   for (const input of [...els.types.querySelectorAll("input"), ...els.facilities.querySelectorAll("input")]) {
     input.addEventListener("change", () => {
+      setFiltersOpen(!els.filters.hidden);
       if (state.inside.length) {
         applyVisibleResults();
         loadPhotos();
@@ -630,11 +733,13 @@ function bindUi() {
     });
   }
   els.keyword.addEventListener("input", () => {
+    setFiltersOpen(!els.filters.hidden);
     if (state.inside.length) {
       applyVisibleResults();
     }
   });
   els.sort.addEventListener("change", () => {
+    setFiltersOpen(!els.filters.hidden);
     if (state.inside.length) {
       applyVisibleResults();
     }

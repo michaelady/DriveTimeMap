@@ -162,6 +162,25 @@
                 android:textColorHint="#CCF4EFE4"
                 android:visibility="gone" />
 
+            <Button
+                android:id="@+id/searchStaysButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/search_stays" />
+
+            <Button
+                android:id="@+id/toggleFilters"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/filters" />
+
+            <LinearLayout
+                android:id="@+id/stayFilters"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -267,12 +286,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/facility_note"
                 android:textColor="@color/paper" />
-
-            <Button
-                android:id="@+id/searchStaysButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/search_stays" />
+            </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/stayAreaLinks"

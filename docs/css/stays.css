@@ -10,10 +10,20 @@
 .stays-top {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 16px 18px 12px;
+  gap: 10px;
+  padding: 12px 18px 10px;
   background: linear-gradient(180deg, #16302b 0%, #10231f 100%);
   border-bottom: 1px solid rgba(244, 239, 228, 0.1);
+  max-height: 58dvh;
+  overflow: auto;
+}
+
+.filter-toggle {
+  align-self: flex-start;
+}
+
+.stays-filters[hidden] {
+  display: none;
 }
 
 .stays-brand {
@@ -101,12 +111,17 @@
 
 .stays-layout {
   display: grid;
-  grid-template-columns: 280px minmax(320px, 1fr) minmax(320px, 0.9fr);
+  grid-template-columns: minmax(320px, 1fr) minmax(320px, 0.9fr);
   flex: 1;
   min-height: 0;
 }
 
-.stays-filters,
+.stays-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(160px, 1fr));
+  gap: 10px;
+}
+
 .stays-results {
   overflow: auto;
   min-height: 0;
@@ -143,6 +158,12 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+@media (min-width: 1101px) {
+  .area-switch {
+    flex-direction: row;
+  }
 }
 
 .stay-cards {
@@ -182,27 +203,41 @@
   display: block;
 }
 
-.stay-photo-fallback {
+.stay-map-thumb {
+  position: relative;
   height: 100%;
   min-height: 150px;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 4px;
-  padding: 12px;
-  background:
-    linear-gradient(180deg, rgba(15, 118, 110, 0.15), rgba(16, 35, 31, 0.92)),
-    repeating-linear-gradient(90deg, rgba(244, 239, 228, 0.05) 0 12px, transparent 12px 24px);
+  overflow: hidden;
+  background: #d9e2dc;
 }
 
-.stay-photo-fallback strong,
-.stay-photo-fallback span {
+.stay-map-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
   display: block;
 }
 
-.stay-photo-fallback span {
-  color: rgba(244, 239, 228, 0.78);
-  font-size: 0.82rem;
+.stay-map-pin {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -14px 0 0 -7px;
+  border-radius: 50% 50% 50% 0;
+  background: #c9840a;
+  border: 2px solid #1b1404;
+  transform: rotate(-45deg);
+}
+
+.stay-map-label {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgba(16, 35, 31, 0.82);
+  color: #f4efe4;
+  font-size: 0.75rem;
 }
 
 .stay-card-body {
@@ -246,6 +281,14 @@
     overflow: auto;
   }
 
+  .stays-top {
+    max-height: none;
+  }
+
+  .stays-filters {
+    grid-template-columns: 1fr;
+  }
+
   .stays-layout {
     grid-template-columns: 1fr;
     flex: none;
@@ -257,10 +300,6 @@
 
   .stays-results {
     order: 0;
-  }
-
-  .stays-filters {
-    order: 1;
   }
 
   .stays-map-wrap,

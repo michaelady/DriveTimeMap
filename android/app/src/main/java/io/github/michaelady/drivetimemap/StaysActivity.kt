@@ -2,7 +2,10 @@ package io.github.michaelady.drivetimemap
 
 import android.app.DatePickerDialog
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.net.Uri
 import android.os.Bundle
 import android.widget.ArrayAdapter
@@ -13,6 +16,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
+import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
@@ -31,6 +35,8 @@ class StaysActivity : AppCompatActivity() {
     private val executor = Executors.newSingleThreadExecutor()
     private val accommodationClient = AccommodationClient()
     private val photoClient = StayPhotoClient()
+    private val placesClient = StayPlacesClient()
+    private var filtersOpen = false
     private var googleMap: GoogleMap? = null
     private val markers = mutableListOf<Marker>()
     private var inside: List<Stay> = emptyList()
@@ -65,6 +71,8 @@ class StaysActivity : AppCompatActivity() {
             applyFilters()
         }
         findViewById<Button>(R.id.searchStaysButton).setOnClickListener { searchStays() }
+        findViewById<Button>(R.id.toggleFilters).setOnClickListener { setFiltersOpen(!filtersOpen) }
+        setFiltersOpen(false)
         findViewById<Button>(R.id.stayBookingArea).setOnClickListener { openUrl(bookingArea) }
         findViewById<Button>(R.id.stayAirbnbArea).setOnClickListener { openUrl(airbnbArea) }
         findViewById<Button>(R.id.stayGoogleArea).setOnClickListener { openUrl(googleArea) }
@@ -216,25 +224,52 @@ class StaysActivity : AppCompatActivity() {
         }
     }
 
+    private fun setFiltersOpen(open: Boolean) {
+        filtersOpen = open
+        findViewById<View>(R.id.stayFilters).visibility = if (open) View.VISIBLE else View.GONE
+        val count = activeFilterCount()
+        findViewById<Button>(R.id.toggleFilters).text = if (open) {
+            getString(R.string.hide_filters)
+        } else if (count > 0) {
+            "${getString(R.string.filters)} ($count)"
+        } else {
+            getString(R.string.filters)
+        }
+    }
+
+    private fun activeFilterCount(): Int {
+        var count = 0
+        if (peripheryOnly) count += 1
+        if (selectedTypes().size != 5) count += 1
+        count += selectedFacilities().size
+        if (findViewById<EditText>(R.id.stayKeyword).text.toString().isNotBlank()) count += 1
+        if (findViewById<Spinner>(R.id.staySort).selectedItemPosition > 0) count += 1
+        return count
+    }
+
     private fun loadPhotos() {
-        val pending = shown.filter { it.photoUrl.isBlank() }
+        val pending = shown
         if (pending.isEmpty()) {
             return
         }
+        val startLat = StaySearchStore.startLat ?: return
+        val startLng = StaySearchStore.startLng ?: return
         executor.execute {
-            val photos = photoClient.resolve(pending)
-            if (photos.isEmpty()) {
-                return@execute
-            }
+            val photos = photoClient.resolve(pending.filter { it.photoUrl.isBlank() })
+            val places = placesClient.lookup(BuildConfig.MAPS_API_KEY, startLat, startLng, 25000, true)
             runOnUiThread {
-                inside = inside.map { stay ->
+                fun enrich(stay: Stay): Stay {
                     val photo = photos[stay.id]
-                    if (photo == null) stay else stay.copy(photoUrl = photo.url, photoSource = photo.source)
+                    val place = placesClient.match(stay, places)
+                    return stay.copy(
+                        photoUrl = photo?.url ?: stay.photoUrl,
+                        photoSource = photo?.source ?: stay.photoSource,
+                        googleRating = place?.rating ?: stay.googleRating,
+                        googleReviewCount = place?.reviewCount ?: stay.googleReviewCount,
+                    )
                 }
-                shown = shown.map { stay ->
-                    val photo = photos[stay.id]
-                    if (photo == null) stay else stay.copy(photoUrl = photo.url, photoSource = photo.source)
-                }
+                inside = inside.map(::enrich)
+                shown = shown.map(::enrich)
                 renderCards()
             }
         }
@@ -337,19 +372,19 @@ class StaysActivity : AppCompatActivity() {
                 setBackgroundColor(0xFF1B3530.toInt())
                 contentDescription = if (stay.photoUrl.isBlank()) "Map preview, no photo" else "${stay.name} photo"
             }
-            if (stay.photoUrl.isNotBlank()) {
-                executor.execute {
-                    val bitmap = runCatching {
-                        URL(stay.photoUrl).openStream().use { BitmapFactory.decodeStream(it) }
-                    }.getOrNull()
-                    if (bitmap != null) {
-                        runOnUiThread { photo.setImageBitmap(bitmap) }
-                    }
+            executor.execute {
+                val bitmap = if (stay.photoUrl.isNotBlank()) {
+                    downloadBitmap(stay.photoUrl)
+                } else {
+                    mapThumbnail(stay)
+                }
+                if (bitmap != null) {
+                    runOnUiThread { photo.setImageBitmap(bitmap) }
                 }
             }
             val preview = TextView(this).apply {
                 text = if (stay.photoUrl.isBlank()) {
-                    "${stay.typeLabel} · Map preview · no photo · ${"%.4f".format(stay.lat)}, ${"%.4f".format(stay.lng)}"
+                    "Map thumbnail · no photo found · © OpenStreetMap"
                 } else {
                     "Photo: ${stay.photoSource}"
                 }
@@ -357,10 +392,17 @@ class StaysActivity : AppCompatActivity() {
             }
             val details = TextView(this).apply {
                 val facilities = stay.facilities.mapNotNull { AccommodationParser.facilityLabels[it] }.joinToString(", ")
+                val rating = if (stay.googleRating.isFinite()) {
+                    "Google rating ${"%.1f".format(java.util.Locale.US, stay.googleRating)}" +
+                        if (stay.googleReviewCount > 0) " · ${stay.googleReviewCount} Google reviews" else ""
+                } else {
+                    ""
+                }
                 text = listOf(
                     stay.name,
                     listOf(stay.typeLabel, stay.stars.takeIf { it.isNotBlank() }?.let { "$it stars" }, stay.address.ifBlank { stay.area }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · "),
                     listOf(stay.fromStart, stay.toEdge).filter { it.isNotBlank() }.joinToString(" · "),
+                    rating,
                     facilities,
                     stay.phone,
                     stay.description,
@@ -389,6 +431,31 @@ class StaysActivity : AppCompatActivity() {
             card.addView(links)
             list.addView(card)
         }
+    }
+
+    private fun downloadBitmap(url: String): Bitmap? {
+        return runCatching {
+            val connection = (URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 15000
+                readTimeout = 20000
+                setRequestProperty("User-Agent", "DriveTimeMap/1.0 (https://michaelady.github.io/DriveTimeMap/)")
+            }
+            try {
+                connection.inputStream.use { BitmapFactory.decodeStream(it) }
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    private fun mapThumbnail(stay: Stay): Bitmap? {
+        val tile = downloadBitmap(photoClient.mapTileUrl(stay.lat, stay.lng)) ?: return null
+        val bitmap = tile.copy(Bitmap.Config.ARGB_8888, true)
+        val pin = photoClient.mapPinFraction(stay.lat, stay.lng)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFC9840A.toInt() }
+        canvas.drawCircle(pin.first * bitmap.width, pin.second * bitmap.height, 8f, paint)
+        return bitmap
     }
 
     private fun showStay(stay: Stay) {

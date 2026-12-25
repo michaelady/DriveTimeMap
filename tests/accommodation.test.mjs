@@ -16,7 +16,8 @@ import {
   staysFromOverpass,
   validateStayDates,
 } from "../docs/js/accommodation.js";
-import { commonsCategoryTitle, commonsFileTitle } from "../docs/js/stay-photos.js";
+import { commonsCategoryTitle, commonsFileTitle, namesClose, namesMatch, osmTile, photoCandidateOk } from "../docs/js/stay-photos.js";
+import { matchPlace } from "../docs/js/stay-places.js";
 
 const square = {
   outer: [
@@ -144,6 +145,31 @@ test("facility tags, dates, and periphery filtering use real geometry", () => {
   assert.equal(applyStayFilters([center, edge], { facilities: ["wifi"] }).length, 1);
   assert.equal(commonsFileTitle("File:Hotel.jpg"), "File:Hotel.jpg");
   assert.equal(commonsCategoryTitle("Category:Hotel Lido"), "Category:Hotel Lido");
+  assert.equal(namesMatch("Hôtel DuPeyrou", "Hôtel DuPeyrou"), true);
+  assert.equal(namesMatch("La Nouvelle Plage", "Estavayer-le-Lac"), false);
+  assert.equal(namesMatch("Unnamed campsite", "Camping Paradis-Plage"), false);
+  assert.equal(namesMatch("Neuchâtel City Hotel", "Château de Neuchâtel"), false);
+  assert.equal(namesMatch("Sleep-in de Neuchâtel", "Villa de Pury"), false);
+  assert.equal(namesClose("Beaulac", "Hôtel Beaulac"), true);
+  assert.equal(photoCandidateOk("Hotel Casa Capșa", "Casa Capșa", "Historic restaurant in Bucharest, Romania"), false);
+  assert.equal(photoCandidateOk("Port-Conty", "Port Conty, Neolithic lakeside settlement", "archaeological site in Saint-Aubin-Sauges"), false);
+  assert.equal(photoCandidateOk("InterContinental Athénée Palace Bucharest, by IHG", "InterContinental Athenee Palace Bucharest", "Historic luxury hotel in Bucharest, Romania"), true);
+  const tile = osmTile(46.8557, 6.8469);
+  assert.match(tile.url, /^https:\/\/tile\.openstreetmap\.org\/15\/\d+\/\d+\.png$/);
+  assert.equal(
+    matchPlace(
+      { name: "Hôtel Beaulac", lat: 46.992, lng: 6.931 },
+      [{ name: "Hôtel Beaulac", lat: 46.9921, lng: 6.9312, rating: 4.4 }],
+    ).rating,
+    4.4,
+  );
+  assert.equal(
+    matchPlace(
+      { name: "Hôtel Beaulac", lat: 46.992, lng: 6.931 },
+      [{ name: "Unrelated Castle", lat: 46.9921, lng: 6.9312, rating: 4.1 }],
+    ),
+    null,
+  );
 });
 
 test("accommodation search filters Overpass results to the perimeter", async () => {

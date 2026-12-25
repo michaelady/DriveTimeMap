@@ -17,6 +17,8 @@
     <string name="intro_walk">Start: the map opens on your current location when it is available. You can also search, use your location, or tap the map.\n\nTime: choose from 5 minutes to 10 hours. The default is 15 minutes.\n\nTravel mode: pick driving, public transport, or bike.\n\nReachable area: tap Show reachable area to draw the perimeter.\n\nAccommodation: tap Search accommodation to open the stays screen, choose dates and guests, and see places inside the perimeter or only along its outer edge.\n\nMap space: tap Hide settings to give the map the freed space, then Show settings to bring the controls back.</string>
     <string name="find_stays">Search accommodation</string>
     <string name="search_stays">Search stays</string>
+    <string name="filters">Filters</string>
+    <string name="hide_filters">Hide filters</string>
     <string name="back_to_map">Back to map</string>
     <string name="checkin">Check-in</string>
     <string name="checkout">Check-out</string>

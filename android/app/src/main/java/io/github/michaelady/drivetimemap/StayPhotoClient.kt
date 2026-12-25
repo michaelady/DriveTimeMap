@@ -52,7 +52,139 @@ class StayPhotoClient {
                 photos[stay.id] = StayPhoto(thumb, "Wikimedia Commons")
             }
         }
+        for (stay in stays) {
+            if (photos.containsKey(stay.id)) {
+                continue
+            }
+            val publicPhoto = runCatching { publicPhoto(stay) }.getOrNull()
+            if (publicPhoto != null) {
+                photos[stay.id] = publicPhoto
+            }
+        }
         return photos
+    }
+
+    fun mapTileUrl(lat: Double, lng: Double, zoom: Int = 15): String {
+        val scale = 1 shl zoom
+        val x = kotlin.math.floor(((lng + 180.0) / 360.0) * scale).toInt()
+        val latRad = Math.toRadians(lat)
+        val y = kotlin.math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * scale).toInt()
+        return "https://tile.openstreetmap.org/$zoom/$x/$y.png"
+    }
+
+    fun mapPinFraction(lat: Double, lng: Double, zoom: Int = 15): Pair<Float, Float> {
+        val scale = 1 shl zoom
+        val x = ((lng + 180.0) / 360.0) * scale
+        val latRad = Math.toRadians(lat)
+        val y = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * scale
+        return Pair((x - kotlin.math.floor(x)).toFloat(), (y - kotlin.math.floor(y)).toFloat())
+    }
+
+    private fun publicPhoto(stay: Stay): StayPhoto? {
+        if (stay.name.startsWith("Unnamed", ignoreCase = true)) {
+            return null
+        }
+        wikidataNamePhoto(stay)?.let { return it }
+        wikipediaNearbyPhoto(stay)?.let { return it }
+        return commonsNearbyPhoto(stay)
+    }
+
+    private fun wikidataNamePhoto(stay: Stay): StayPhoto? {
+        if (stay.name.startsWith("Unnamed", ignoreCase = true)) {
+            return null
+        }
+        val search = JSONObject(get("https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encode(stay.name)}&language=en&limit=4&format=json"))
+        val results = search.optJSONArray("search") ?: return null
+        val ids = mutableListOf<String>()
+        for (index in 0 until results.length()) {
+            results.optJSONObject(index)?.optString("id")?.takeIf { it.isNotBlank() }?.let { ids.add(it) }
+        }
+        if (ids.isEmpty()) {
+            return null
+        }
+        val entities = JSONObject(get("https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encode(ids.joinToString("|"))}&props=claims|labels|descriptions&languages=en|fr|de&format=json"))
+            .optJSONObject("entities") ?: return null
+        for (id in ids) {
+            val entity = entities.optJSONObject(id) ?: continue
+            val labels = entity.optJSONObject("labels") ?: JSONObject()
+            val descriptions = entity.optJSONObject("descriptions") ?: JSONObject()
+            val descriptionText = descriptions.keys().asSequence().joinToString(" ") { key ->
+                descriptions.optJSONObject(key)?.optString("value").orEmpty()
+            }
+            val labelMatch = labels.keys().asSequence().any { key ->
+                val label = labels.optJSONObject(key)?.optString("value").orEmpty()
+                photoCandidateOk(stay.name, label, "$label $descriptionText")
+            }
+            if (!labelMatch) {
+                continue
+            }
+            val coord = entity.optJSONObject("claims")?.optJSONArray("P625")?.optJSONObject(0)
+                ?.optJSONObject("mainsnak")?.optJSONObject("datavalue")?.optJSONObject("value") ?: continue
+            val distance = AccommodationParser.haversineKm(stay.lat, stay.lng, coord.optDouble("latitude"), coord.optDouble("longitude"))
+            if (distance > 1.2) {
+                continue
+            }
+            val filename = entity.optJSONObject("claims")?.optJSONArray("P18")?.optJSONObject(0)
+                ?.optJSONObject("mainsnak")?.optJSONObject("datavalue")?.optString("value").orEmpty()
+            if (filename.isBlank()) {
+                continue
+            }
+            val title = commonsFile(filename).ifBlank { "File:$filename" }
+            val thumb = commonsThumbs(listOf(title))[title]
+            if (!thumb.isNullOrBlank()) {
+                return StayPhoto(thumb, "Wikidata")
+            }
+        }
+        return null
+    }
+
+    private fun wikipediaNearbyPhoto(stay: Stay): StayPhoto? {
+        for (host in listOf("https://en.wikipedia.org/w/api.php", "https://fr.wikipedia.org/w/api.php")) {
+            val url = "$host?action=query&generator=geosearch&ggscoord=${stay.lat}|${stay.lng}&ggsradius=500&ggslimit=6&prop=pageimages|coordinates|description&piprop=thumbnail&pithumbsize=640&format=json"
+            val pages = JSONObject(get(url)).optJSONObject("query")?.optJSONObject("pages") ?: continue
+            val keys = pages.keys()
+            while (keys.hasNext()) {
+                val page = pages.optJSONObject(keys.next()) ?: continue
+                val thumb = page.optJSONObject("thumbnail")?.optString("source").orEmpty()
+                if (thumb.isNotBlank() && photoCandidateOk(stay.name, page.optString("title"), page.optString("description"))) {
+                    return StayPhoto(thumb, "Wikipedia")
+                }
+            }
+        }
+        return null
+    }
+
+    private fun commonsNearbyPhoto(stay: Stay): StayPhoto? {
+        val url = "https://commons.wikimedia.org/w/api.php?action=query&list=geosearch&gscoord=${stay.lat}|${stay.lng}&gsradius=350&gslimit=8&format=json"
+        val hits = JSONObject(get(url)).optJSONObject("query")?.optJSONArray("geosearch") ?: return null
+        val titles = mutableListOf<String>()
+        for (index in 0 until hits.length()) {
+            val title = hits.optJSONObject(index)?.optString("title").orEmpty()
+            if (StayPlacesClient.namesMatch(stay.name, title.removePrefix("File:"))) {
+                titles.add(title)
+            }
+        }
+        if (titles.isEmpty()) {
+            return null
+        }
+        val thumb = commonsThumbs(titles.take(2))[titles.first()]
+        return if (thumb.isNullOrBlank()) null else StayPhoto(thumb, "Wikimedia Commons")
+    }
+
+    private fun photoCandidateOk(stayName: String, candidate: String, description: String): Boolean {
+        if (!StayPlacesClient.namesMatch(stayName, candidate)) {
+            return false
+        }
+        val lodging = Regex("""\b(hotel|hôtel|hostel|motel|camping|campsite|campground|guesthouse|guest house|auberge|pension|inn)\b""", RegexOption.IGNORE_CASE)
+        if (description.isNotBlank() && !lodging.containsMatchIn(description) &&
+            Regex("archaeolog|neolithic|bronze age|settlement|museum|restaurant|theat(?:er|re)|church|cathedral|mountain pass|castle|château|monument|thoroughfare|concert hall|heritage site", RegexOption.IGNORE_CASE).containsMatchIn(description)
+        ) {
+            return false
+        }
+        if (lodging.containsMatchIn(stayName) && !lodging.containsMatchIn(candidate) && !lodging.containsMatchIn(description)) {
+            return false
+        }
+        return true
     }
 
     private fun isDirectImage(value: String): Boolean {

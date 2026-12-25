@@ -76,5 +76,11 @@ class AccommodationParserTest {
         val tags = JSONObject("""{"internet_access":"wlan","parking":"yes","wheelchair":"limited"}""")
         assertEquals(listOf("wifi", "parking", "wheelchair"), AccommodationParser.facilitiesFromTags(tags))
         assertEquals("Check-out must be after check-in.", AccommodationParser.validateDates("2026-12-28", "2026-12-26"))
+        assertTrue(StayPlacesClient.namesMatch("Hôtel DuPeyrou", "Hôtel DuPeyrou"))
+        assertFalse(StayPlacesClient.namesMatch("La Nouvelle Plage", "Estavayer-le-Lac"))
+        assertFalse(StayPlacesClient.namesMatch("Neuchâtel City Hotel", "Château de Neuchâtel"))
+        assertTrue(StayPlacesClient.namesClose("Beaulac", "Hôtel Beaulac"))
+        assertFalse(StayPlacesClient.namesMatch("Hotel Casa Capșa", "Odeon Theatre"))
+        assertTrue(StayPhotoClient().mapTileUrl(46.8557, 6.8469).startsWith("https://tile.openstreetmap.org/15/"))
     }
 }

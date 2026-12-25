@@ -56,6 +56,8 @@ data class Stay(
     val edgeKm: Double = 0.0,
     val toEdge: String = "",
     val periphery: Boolean = false,
+    val googleRating: Double = Double.NaN,
+    val googleReviewCount: Int = 0,
 )
 
 data class StaySearchResult(
