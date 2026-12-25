@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Accommodation search · DriveTimeMap</title>
+    <meta
+      name="description"
+      content="Search places to stay inside a reachable travel area, with dates, guests, facilities, and a periphery option."
+    />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./css/app.css" />
+    <link rel="stylesheet" href="./css/stays.css" />
+  </head>
+  <body class="stays-body">
+    <header class="stays-top">
+      <div class="stays-brand">
+        <a class="stays-back" href="./index.html">Back to map</a>
+        <div>
+          <h1>Accommodation search</h1>
+          <p id="trip-summary">Loading the reachable area…</p>
+        </div>
+      </div>
+      <form id="stay-search" class="stay-search-bar">
+        <label>
+          Check-in
+          <input id="checkin" type="date" required />
+        </label>
+        <label>
+          Check-out
+          <input id="checkout" type="date" required />
+        </label>
+        <div class="guest-box">
+          <span class="field-label">Guests and rooms</span>
+          <div class="stepper-row">
+            <span>Adults</span>
+            <button type="button" class="secondary stepper" data-step="adults" data-delta="-1" aria-label="Fewer adults">−</button>
+            <output id="adults-value">2</output>
+            <button type="button" class="secondary stepper" data-step="adults" data-delta="1" aria-label="More adults">+</button>
+          </div>
+          <div class="stepper-row">
+            <span>Children</span>
+            <button type="button" class="secondary stepper" data-step="children" data-delta="-1" aria-label="Fewer children">−</button>
+            <output id="children-value">0</output>
+            <button type="button" class="secondary stepper" data-step="children" data-delta="1" aria-label="More children">+</button>
+          </div>
+          <div class="stepper-row">
+            <span>Rooms</span>
+            <button type="button" class="secondary stepper" data-step="rooms" data-delta="-1" aria-label="Fewer rooms">−</button>
+            <output id="rooms-value">1</output>
+            <button type="button" class="secondary stepper" data-step="rooms" data-delta="1" aria-label="More rooms">+</button>
+          </div>
+          <div id="child-ages" class="child-ages" hidden></div>
+        </div>
+        <button class="primary" type="submit">Search stays</button>
+      </form>
+    </header>
+
+    <div class="stays-layout">
+      <aside class="stays-filters" id="filters">
+        <section class="card">
+          <span class="field-label">Reachable area</span>
+          <p class="hint" id="area-note">Search uses the perimeter from the map.</p>
+          <label for="stay-start">Start</label>
+          <input id="stay-start" type="search" placeholder="Place or address" autocomplete="off" />
+          <label for="stay-mode">Travel mode</label>
+          <select id="stay-mode">
+            <option value="drive">Driving</option>
+            <option value="transit">Public transport</option>
+            <option value="bike">Bike</option>
+          </select>
+          <label for="stay-minutes">Travel time in minutes</label>
+          <input id="stay-minutes" type="number" min="5" max="600" step="5" value="15" />
+          <button id="update-area" class="secondary" type="button">Update reachable area</button>
+        </section>
+
+        <section class="card">
+          <span class="field-label">Where to search</span>
+          <div class="area-switch" role="radiogroup" aria-label="Search area">
+            <button id="mode-full" class="mode-button" type="button" role="radio" aria-checked="true">Full area (inside)</button>
+            <button id="mode-periphery" class="mode-button" type="button" role="radio" aria-checked="false">Periphery only (outer edge)</button>
+          </div>
+          <p class="hint">Periphery keeps places in the outer 25% of the reach, measured from the start toward the perimeter edge.</p>
+        </section>
+
+        <section class="card">
+          <span class="field-label">Property type</span>
+          <div class="stay-types" id="stay-types">
+            <label><input type="checkbox" value="hotel" checked /> Hotel</label>
+            <label><input type="checkbox" value="guesthouse" checked /> Guesthouse</label>
+            <label><input type="checkbox" value="apartment" checked /> Apartment</label>
+            <label><input type="checkbox" value="hostel" checked /> Hostel</label>
+            <label><input type="checkbox" value="chalet" checked /> Chalet / camping</label>
+          </div>
+          <label for="stay-keyword">Name or keyword</label>
+          <input id="stay-keyword" type="search" placeholder="Optional name" autocomplete="off" />
+          <label for="stay-sort">Sort</label>
+          <select id="stay-sort">
+            <option value="distance">Distance from start</option>
+            <option value="edge">Closest to the edge</option>
+            <option value="stars">Stars</option>
+            <option value="name">Name</option>
+          </select>
+        </section>
+
+        <section class="card">
+          <span class="field-label">Facilities</span>
+          <div class="stay-types" id="facility-filters">
+            <label><input type="checkbox" value="wifi" /> Wi-Fi</label>
+            <label><input type="checkbox" value="parking" /> Parking</label>
+            <label><input type="checkbox" value="pets" /> Pets allowed</label>
+            <label><input type="checkbox" value="pool" /> Pool</label>
+            <label><input type="checkbox" value="restaurant" /> Breakfast / restaurant</label>
+            <label><input type="checkbox" value="ac" /> Air conditioning</label>
+            <label><input type="checkbox" value="wheelchair" /> Wheelchair accessible</label>
+          </div>
+          <p class="hint">Facility filters use OpenStreetMap tags. Those tags are incomplete for some places, so a missing tag hides the place while that filter is on.</p>
+        </section>
+      </aside>
+
+      <main class="stays-results">
+        <div id="stay-status" class="status" data-kind="empty" role="status" aria-live="polite">Preparing accommodation search…</div>
+        <div id="area-links" class="stay-links" hidden></div>
+        <p class="hint stays-honesty">Pins and details come from OpenStreetMap. Photos come from OpenStreetMap, Wikidata, or Wikimedia Commons when a real photo is available. Live prices and availability open on Booking.com, Airbnb, and Google Hotels with the chosen dates and guests.</p>
+        <div id="stay-cards" class="stay-cards"></div>
+      </main>
+
+      <section class="stays-map-wrap">
+        <div id="map" aria-label="Accommodation map"></div>
+        <p id="map-fallback" class="map-fallback-inline" hidden>The map needs a Google Maps API key. Open the main map page to add one.</p>
+      </section>
+    </div>
+
+    <script src="./js/config.js"></script>
+    <script type="module" src="./js/stays.js"></script>
+  </body>
+</html>

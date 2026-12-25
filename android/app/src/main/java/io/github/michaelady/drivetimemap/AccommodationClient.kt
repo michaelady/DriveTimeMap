@@ -22,6 +22,15 @@ data class StayLinks(
     val airbnb: String,
 )
 
+data class StayTrip(
+    val checkin: String,
+    val checkout: String,
+    val adults: Int = 2,
+    val children: Int = 0,
+    val rooms: Int = 1,
+    val childAges: List<Int> = emptyList(),
+)
+
 data class Stay(
     val id: String,
     val name: String,
@@ -35,6 +44,18 @@ data class Stay(
     val website: String,
     val fromStart: String,
     val links: StayLinks,
+    val phone: String = "",
+    val description: String = "",
+    val facilities: List<String> = emptyList(),
+    val image: String = "",
+    val wikimediaCommons: String = "",
+    val wikidata: String = "",
+    val photoUrl: String = "",
+    val photoSource: String = "",
+    val distanceKm: Double = 0.0,
+    val edgeKm: Double = 0.0,
+    val toEdge: String = "",
+    val periphery: Boolean = false,
 )
 
 data class StaySearchResult(
@@ -47,6 +68,17 @@ data class StaySearchResult(
 
 object AccommodationParser {
     const val MAX_DISPLAYED_STAYS = 120
+    const val PERIPHERY_FRACTION = 0.25
+
+    val facilityLabels = mapOf(
+        "wifi" to "Wi-Fi",
+        "parking" to "Parking",
+        "pets" to "Pets allowed",
+        "pool" to "Pool",
+        "restaurant" to "Breakfast / restaurant",
+        "ac" to "Air conditioning",
+        "wheelchair" to "Wheelchair accessible",
+    )
 
     private val typeTourism = mapOf(
         "hotel" to listOf("hotel", "motel"),
@@ -200,6 +232,12 @@ object AccommodationParser {
                     website = website,
                     fromStart = "",
                     links = StayLinks("", "", "", "", ""),
+                    phone = tags.optString("phone").ifBlank { tags.optString("contact:phone") }.trim(),
+                    description = tags.optString("description").ifBlank { tags.optString("description:en") }.trim(),
+                    facilities = facilitiesFromTags(tags),
+                    image = tags.optString("image").trim(),
+                    wikimediaCommons = tags.optString("wikimedia_commons").trim(),
+                    wikidata = tags.optString("wikidata").trim(),
                 ),
             )
         }
@@ -231,26 +269,194 @@ object AccommodationParser {
 
     private fun encode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8)
 
-    fun linksFor(stay: Stay): StayLinks {
+    private fun tag(tags: JSONObject, key: String): String = tags.optString(key).trim().lowercase()
+
+    private fun tagPresent(tags: JSONObject, key: String): Boolean {
+        val value = tag(tags, key)
+        return value.isNotBlank() && value !in setOf("no", "none", "false", "0")
+    }
+
+    fun facilitiesFromTags(tags: JSONObject): List<String> {
+        val facilities = mutableListOf<String>()
+        val internet = tag(tags, "internet_access")
+        if (internet in setOf("wlan", "yes", "wifi", "terminal", "wired") || tagPresent(tags, "wifi")) {
+            facilities.add("wifi")
+        }
+        if (tagPresent(tags, "parking") || tagPresent(tags, "parking:lane") || tag(tags, "amenity") == "parking") {
+            facilities.add("parking")
+        }
+        if (tag(tags, "pets") in setOf("yes", "allowed", "dogs") || tag(tags, "dog") in setOf("yes", "leashed", "outside")) {
+            facilities.add("pets")
+        }
+        if (tagPresent(tags, "swimming_pool") || tagPresent(tags, "pool") || tag(tags, "leisure") == "swimming_pool") {
+            facilities.add("pool")
+        }
+        if (tagPresent(tags, "restaurant") || tagPresent(tags, "breakfast") || tag(tags, "amenity") == "restaurant" || tagPresent(tags, "cuisine")) {
+            facilities.add("restaurant")
+        }
+        if (tagPresent(tags, "air_conditioning")) {
+            facilities.add("ac")
+        }
+        if (tag(tags, "wheelchair") in setOf("yes", "limited", "designated")) {
+            facilities.add("wheelchair")
+        }
+        return facilities
+    }
+
+    fun formatDistanceKm(km: Double): String {
+        return if (km < 1) "${kotlin.math.round(km * 1000).toInt()} m" else "${"%.1f".format(java.util.Locale.US, km)} km"
+    }
+
+    private fun projectKm(lat: Double, lng: Double, originLat: Double, originLng: Double): Pair<Double, Double> {
+        val latRad = Math.toRadians(originLat)
+        return Pair((lng - originLng) * cos(latRad) * 111.32, (lat - originLat) * 110.574)
+    }
+
+    fun distanceToBoundaryKm(stayLat: Double, stayLng: Double, polygons: List<PerimeterPolygon>): Double? {
+        var best = Double.POSITIVE_INFINITY
+        for (polygon in polygons) {
+            val rings = listOf(polygon.outer) + polygon.holes
+            for (ring in rings) {
+                for (index in ring.indices) {
+                    val a = ring[index]
+                    val b = ring[(index + 1) % ring.size]
+                    val point = projectKm(stayLat, stayLng, stayLat, stayLng)
+                    val start = projectKm(a.lat, a.lng, stayLat, stayLng)
+                    val end = projectKm(b.lat, b.lng, stayLat, stayLng)
+                    val dx = end.first - start.first
+                    val dy = end.second - start.second
+                    val length2 = dx * dx + dy * dy
+                    val distance = if (length2 == 0.0) {
+                        kotlin.math.hypot(point.first - start.first, point.second - start.second)
+                    } else {
+                        val t = (((point.first - start.first) * dx + (point.second - start.second) * dy) / length2).coerceIn(0.0, 1.0)
+                        kotlin.math.hypot(point.first - (start.first + t * dx), point.second - (start.second + t * dy))
+                    }
+                    best = minOf(best, distance)
+                }
+            }
+        }
+        return if (best.isFinite()) best else null
+    }
+
+    private fun rayRadiusKm(startLat: Double, startLng: Double, stayLat: Double, stayLng: Double, polygons: List<PerimeterPolygon>): Double? {
+        val dir = projectKm(stayLat, stayLng, startLat, startLng)
+        val dirLen = kotlin.math.hypot(dir.first, dir.second)
+        if (dirLen < 0.001) {
+            return null
+        }
+        var bestT = Double.POSITIVE_INFINITY
+        for (polygon in polygons) {
+            val ring = polygon.outer
+            for (index in ring.indices) {
+                val a = projectKm(ring[index].lat, ring[index].lng, startLat, startLng)
+                val b = projectKm(ring[(index + 1) % ring.size].lat, ring[(index + 1) % ring.size].lng, startLat, startLng)
+                val sx = b.first - a.first
+                val sy = b.second - a.second
+                val denom = dir.first * sy - dir.second * sx
+                if (kotlin.math.abs(denom) < 1e-12) {
+                    continue
+                }
+                val t = (a.first * sy - a.second * sx) / denom
+                val u = (a.first * dir.second - a.second * dir.first) / denom
+                if (t > 0.001 && u in 0.0..1.0 && t < bestT) {
+                    bestT = t
+                }
+            }
+        }
+        return if (bestT.isFinite()) bestT * dirLen else null
+    }
+
+    fun isOnPeriphery(
+        stayLat: Double,
+        stayLng: Double,
+        startLat: Double,
+        startLng: Double,
+        polygons: List<PerimeterPolygon>,
+        fraction: Double = PERIPHERY_FRACTION,
+    ): Boolean {
+        if (!pointInPolygons(stayLat, stayLng, polygons)) {
+            return false
+        }
+        val fromStart = haversineKm(startLat, startLng, stayLat, stayLng)
+        val radius = rayRadiusKm(startLat, startLng, stayLat, stayLng, polygons)
+        if (radius != null && radius > 0) {
+            return fromStart >= (1 - fraction) * radius
+        }
+        val edge = distanceToBoundaryKm(stayLat, stayLng, polygons) ?: return false
+        return edge <= fraction * maxOf(fromStart, 0.2)
+    }
+
+    fun insetRing(ring: List<LatLngPoint>, startLat: Double, startLng: Double, fraction: Double = PERIPHERY_FRACTION): List<LatLngPoint> {
+        val scale = 1 - fraction
+        return ring.map { point ->
+            LatLngPoint(
+                startLat + (point.lat - startLat) * scale,
+                startLng + (point.lng - startLng) * scale,
+            )
+        }
+    }
+
+    fun defaultTrip(): StayTrip {
+        val calendar = java.util.Calendar.getInstance()
+        calendar.add(java.util.Calendar.DATE, 1)
+        val checkin = "%04d-%02d-%02d".format(calendar.get(java.util.Calendar.YEAR), calendar.get(java.util.Calendar.MONTH) + 1, calendar.get(java.util.Calendar.DATE))
+        calendar.add(java.util.Calendar.DATE, 2)
+        val checkout = "%04d-%02d-%02d".format(calendar.get(java.util.Calendar.YEAR), calendar.get(java.util.Calendar.MONTH) + 1, calendar.get(java.util.Calendar.DATE))
+        return StayTrip(checkin, checkout)
+    }
+
+    fun validateDates(checkin: String, checkout: String): String {
+        if (!checkin.matches(Regex("""\d{4}-\d{2}-\d{2}""")) || !checkout.matches(Regex("""\d{4}-\d{2}-\d{2}"""))) {
+            return "Choose check-in and check-out dates."
+        }
+        if (checkout <= checkin) {
+            return "Check-out must be after check-in."
+        }
+        return ""
+    }
+
+    private fun tripQuery(trip: StayTrip): String {
+        val ages = trip.childAges.ifEmpty { List(trip.children) { 8 } }.take(trip.children)
+        val ageQuery = ages.joinToString("") { "&age=$it" }
+        return "&checkin=${trip.checkin}&checkout=${trip.checkout}&group_adults=${trip.adults}&group_children=${trip.children}&no_rooms=${trip.rooms}$ageQuery"
+    }
+
+    fun linksFor(stay: Stay, trip: StayTrip = defaultTrip()): StayLinks {
         val query = listOf(stay.name, stay.area.ifBlank { stay.address }).filter { it.isNotBlank() }.joinToString(" ")
         return StayLinks(
             website = stay.website,
             googleMaps = "https://www.google.com/maps/search/?api=1&query=${encode("${stay.lat},${stay.lng}")}",
-            googleHotels = "https://www.google.com/maps/search/?api=1&query=${encode("hotels $query")}",
-            booking = "https://www.booking.com/searchresults.html?ss=${encode(query)}",
-            airbnb = "https://www.airbnb.com/s/homes?query=${encode(query)}",
+            googleHotels = "https://www.google.com/travel/hotels?q=${encode(query)}&dates=${trip.checkin},${trip.checkout}&adults=${trip.adults}&children=${trip.children}&rooms=${trip.rooms}",
+            booking = "https://www.booking.com/searchresults.html?ss=${encode(query)}${tripQuery(trip)}",
+            airbnb = "https://www.airbnb.com/s/homes?query=${encode(query)}&checkin=${trip.checkin}&checkout=${trip.checkout}&adults=${trip.adults}&children=${trip.children}&rooms=${trip.rooms}",
         )
     }
 
-    fun areaLinks(bounds: Bounds, startLat: Double, startLng: Double): Triple<String, String, String> {
+    fun areaLinks(bounds: Bounds, startLat: Double, startLng: Double, trip: StayTrip = defaultTrip()): Triple<String, String, String> {
         val booking = "https://www.booking.com/searchresults.html?ss=${encode("Accommodation in the reachable area")}" +
             "&latitude=$startLat&longitude=$startLng" +
             "&bounding_box_north=${bounds.north}&bounding_box_south=${bounds.south}" +
-            "&bounding_box_east=${bounds.east}&bounding_box_west=${bounds.west}&map=1"
+            "&bounding_box_east=${bounds.east}&bounding_box_west=${bounds.west}&map=1" +
+            tripQuery(trip)
         val airbnb = "https://www.airbnb.com/s/homes?search_by_map=true" +
-            "&ne_lat=${bounds.north}&ne_lng=${bounds.east}&sw_lat=${bounds.south}&sw_lng=${bounds.west}"
-        val google = "https://www.google.com/maps/search/hotels/@$startLat,$startLng,13z"
+            "&ne_lat=${bounds.north}&ne_lng=${bounds.east}&sw_lat=${bounds.south}&sw_lng=${bounds.west}" +
+            "&checkin=${trip.checkin}&checkout=${trip.checkout}&adults=${trip.adults}&children=${trip.children}&rooms=${trip.rooms}"
+        val google = "https://www.google.com/travel/hotels?q=hotels&dates=${trip.checkin},${trip.checkout}&adults=${trip.adults}&children=${trip.children}&rooms=${trip.rooms}"
         return Triple(booking, airbnb, google)
+    }
+
+    fun enrich(stay: Stay, startLat: Double, startLng: Double, polygons: List<PerimeterPolygon>, trip: StayTrip): Stay {
+        val distance = haversineKm(startLat, startLng, stay.lat, stay.lng)
+        val edge = distanceToBoundaryKm(stay.lat, stay.lng, polygons) ?: 0.0
+        return stay.copy(
+            distanceKm = distance,
+            edgeKm = edge,
+            fromStart = describeFromStart(stay.lat, stay.lng, startLat, startLng),
+            toEdge = "${formatDistanceKm(edge)} from the edge",
+            periphery = isOnPeriphery(stay.lat, stay.lng, startLat, startLng, polygons),
+            links = linksFor(stay, trip),
+        )
     }
 }
 
@@ -267,6 +473,7 @@ class AccommodationClient {
         startLng: Double,
         typeIds: List<String>,
         keyword: String,
+        trip: StayTrip = AccommodationParser.defaultTrip(),
     ): StaySearchResult {
         if (polygons.isEmpty()) {
             throw IsochroneException("Draw a reachable area before searching for accommodation.")
@@ -300,13 +507,10 @@ class AccommodationClient {
             AccommodationParser.pointInPolygons(stay.lat, stay.lng, polygons) &&
                 (needle.isBlank() || "${stay.name} ${stay.typeLabel} ${stay.address} ${stay.area}".lowercase().contains(needle))
         }.sortedBy { AccommodationParser.haversineKm(startLat, startLng, it.lat, it.lng) }
-        val shown = inside.take(AccommodationParser.MAX_DISPLAYED_STAYS).map { stay ->
-            stay.copy(
-                fromStart = AccommodationParser.describeFromStart(stay.lat, stay.lng, startLat, startLng),
-                links = AccommodationParser.linksFor(stay),
-            )
+        val shown = inside.map { stay ->
+            AccommodationParser.enrich(stay, startLat, startLng, polygons, trip)
         }
-        val area = AccommodationParser.areaLinks(bounds, startLat, startLng)
+        val area = AccommodationParser.areaLinks(bounds, startLat, startLng, trip)
         return StaySearchResult(
             stays = shown,
             totalInside = inside.size,

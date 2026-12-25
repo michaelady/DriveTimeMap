@@ -62,6 +62,19 @@ class AccommodationParserTest {
         assertTrue(links.booking.startsWith("https://www.booking.com/searchresults.html?ss="))
         assertTrue(links.airbnb.startsWith("https://www.airbnb.com/s/homes?query="))
         assertTrue(links.googleMaps.contains("google.com/maps/search"))
+        assertTrue(links.googleHotels.contains("travel/hotels"))
+        assertTrue(links.booking.contains("checkin="))
         assertFalse(links.booking.contains("price"))
+    }
+
+    @Test
+    fun peripheryKeepsTheOuterBandAndFacilityTagsAreRead() {
+        val startLat = 44.45
+        val startLng = 26.10
+        assertFalse(AccommodationParser.isOnPeriphery(44.45, 26.10, startLat, startLng, listOf(square)))
+        assertTrue(AccommodationParser.isOnPeriphery(44.492, 26.10, startLat, startLng, listOf(square)))
+        val tags = JSONObject("""{"internet_access":"wlan","parking":"yes","wheelchair":"limited"}""")
+        assertEquals(listOf("wifi", "parking", "wheelchair"), AccommodationParser.facilitiesFromTags(tags))
+        assertEquals("Check-out must be after check-in.", AccommodationParser.validateDates("2026-12-28", "2026-12-26"))
     }
 }

@@ -1,15 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  applyStayFilters,
   areaLinks,
   boundsOfPolygons,
   buildOverpassQuery,
+  defaultStayDates,
+  enrichStay,
+  facilitiesFromTags,
   filterStaysInside,
+  isOnPeriphery,
   pointInPolygons,
   searchAccommodations,
   stayLinks,
   staysFromOverpass,
+  validateStayDates,
 } from "../docs/js/accommodation.js";
+import { commonsCategoryTitle, commonsFileTitle } from "../docs/js/stay-photos.js";
 
 const square = {
   outer: [
@@ -93,14 +100,50 @@ test("listing links open the accommodation sites and do not invent a price", () 
   assert.match(links.booking, /^https:\/\/www\.booking\.com\/searchresults\.html\?ss=/);
   assert.match(links.airbnb, /^https:\/\/www\.airbnb\.com\/s\/homes\?query=/);
   assert.match(links.googleMaps, /google\.com\/maps\/search/);
-  assert.match(links.googleHotels, /google\.com\/maps\/search/);
+  assert.match(links.googleHotels, /google\.com\/travel\/hotels/);
+  assert.match(links.googleHotels, /dates=/);
+  assert.match(links.booking, /checkin=/);
+  assert.match(links.booking, /group_adults=2/);
+  assert.match(links.airbnb, /adults=2/);
   assert.doesNotMatch(JSON.stringify(links), /price|€|\$\d/);
 
   const bounds = boundsOfPolygons([square]);
-  const area = areaLinks(bounds, { lat: 44.42, lng: 26.05 });
+  const area = areaLinks(bounds, { lat: 44.42, lng: 26.05 }, {
+    checkin: "2026-12-26",
+    checkout: "2026-12-28",
+    adults: 2,
+    children: 1,
+    rooms: 1,
+    childAges: [8],
+  });
   assert.match(area.booking, /bounding_box_north=/);
+  assert.match(area.booking, /checkin=2026-12-26/);
+  assert.match(area.booking, /group_children=1/);
   assert.match(area.airbnb, /search_by_map=true/);
-  assert.match(area.googleHotels, /maps\/search\/hotels/);
+  assert.match(area.airbnb, /checkout=2026-12-28/);
+  assert.match(area.googleHotels, /travel\/hotels/);
+  assert.match(area.googleHotels, /rooms=1/);
+});
+
+test("facility tags, dates, and periphery filtering use real geometry", () => {
+  assert.deepEqual(
+    facilitiesFromTags({ internet_access: "wlan", parking: "yes", wheelchair: "limited" }),
+    ["wifi", "parking", "wheelchair"],
+  );
+  assert.equal(validateStayDates("2026-12-28", "2026-12-26"), "Check-out must be after check-in.");
+  const dates = defaultStayDates(new Date("2026-12-25T12:00:00Z"));
+  assert.equal(dates.checkin, "2026-12-26");
+  assert.equal(dates.checkout, "2026-12-28");
+
+  const start = { lat: 44.45, lng: 26.1 };
+  const center = enrichStay({ lat: 44.45, lng: 26.1, name: "Center", tourism: "hotel", facilities: [] }, start, [square]);
+  const edge = enrichStay({ lat: 44.492, lng: 26.1, name: "Edge", tourism: "hotel", facilities: ["wifi"] }, start, [square]);
+  assert.equal(isOnPeriphery(center, start, [square]), false);
+  assert.equal(isOnPeriphery(edge, start, [square]), true);
+  assert.equal(applyStayFilters([center, edge], { areaMode: "periphery" }).map((stay) => stay.name).join(","), "Edge");
+  assert.equal(applyStayFilters([center, edge], { facilities: ["wifi"] }).length, 1);
+  assert.equal(commonsFileTitle("File:Hotel.jpg"), "File:Hotel.jpg");
+  assert.equal(commonsCategoryTitle("Category:Hotel Lido"), "Category:Hotel Lido");
 });
 
 test("accommodation search filters Overpass results to the perimeter", async () => {

@@ -83,20 +83,8 @@
 
         <section class="card" id="stay-panel">
           <span class="field-label">Accommodation in this area</span>
-          <p class="hint">After the perimeter is drawn, search for places to stay whose map location is inside that area. Pins come from OpenStreetMap. Live prices and booking open on the accommodation sites.</p>
-          <div class="stay-types" id="stay-types">
-            <label><input type="checkbox" value="hotel" checked /> Hotel</label>
-            <label><input type="checkbox" value="guesthouse" checked /> Guesthouse</label>
-            <label><input type="checkbox" value="apartment" checked /> Apartment</label>
-            <label><input type="checkbox" value="hostel" checked /> Hostel</label>
-            <label><input type="checkbox" value="chalet" checked /> Chalet / camping</label>
-          </div>
-          <label for="stay-keyword">Name or keyword</label>
-          <input id="stay-keyword" type="search" placeholder="Optional name" autocomplete="off" />
-          <button id="find-stays" class="primary" type="button">Find accommodation</button>
-          <div id="stay-area-links" class="stay-links" hidden></div>
-          <div id="stay-list" class="stay-list" hidden></div>
-          <div id="stay-detail" class="stay-detail" hidden></div>
+          <p class="hint">Open the accommodation search page to choose dates, guests, facilities, and whether to search the full reachable area or only its outer edge.</p>
+          <button id="find-stays" class="primary" type="button">Search accommodation</button>
         </section>
 
         <div id="status" class="status" data-kind="empty" role="status" aria-live="polite">
@@ -161,7 +149,7 @@
             <li><strong>Time.</strong> Choose from 5 minutes to 10 hours. The default is 15 minutes.</li>
             <li><strong>Travel mode.</strong> Pick driving, public transport, or bike. The perimeter follows that mode.</li>
             <li><strong>Reachable area.</strong> Tap Show reachable area to draw the perimeter.</li>
-            <li><strong>Accommodation.</strong> Tap Find accommodation to list places to stay inside that perimeter, then open a listing on an accommodation site.</li>
+            <li><strong>Accommodation.</strong> Tap Search accommodation to open the stays page, choose dates and guests, and see places inside the perimeter or only along its outer edge.</li>
             <li><strong>Map space.</strong> Tap Hide settings to give the map the freed space, then Show settings to bring the controls back.</li>
           </ol>
         </div>

@@ -1,0 +1,323 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/ink"
+    android:orientation="vertical">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <Button
+                android:id="@+id/backToMap"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/back_to_map" />
+
+            <TextView
+                android:id="@+id/staySummary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="8dp"
+                android:textColor="@color/paper"
+                android:textSize="16sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/checkinButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/checkin" />
+
+                <Button
+                    android:id="@+id/checkoutButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/checkout" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Adults"
+                    android:textColor="@color/paper" />
+
+                <Button
+                    android:id="@+id/adultsMinus"
+                    android:layout_width="48dp"
+                    android:layout_height="wrap_content"
+                    android:text="−" />
+
+                <TextView
+                    android:id="@+id/adultsValue"
+                    android:layout_width="36dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:text="2"
+                    android:textColor="@color/paper" />
+
+                <Button
+                    android:id="@+id/adultsPlus"
+                    android:layout_width="48dp"
+                    android:layout_height="wrap_content"
+                    android:text="+" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Children"
+                    android:textColor="@color/paper" />
+
+                <Button
+                    android:id="@+id/childrenMinus"
+                    android:layout_width="48dp"
+                    android:layout_height="wrap_content"
+                    android:text="−" />
+
+                <TextView
+                    android:id="@+id/childrenValue"
+                    android:layout_width="36dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:text="0"
+                    android:textColor="@color/paper" />
+
+                <Button
+                    android:id="@+id/childrenPlus"
+                    android:layout_width="48dp"
+                    android:layout_height="wrap_content"
+                    android:text="+" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Rooms"
+                    android:textColor="@color/paper" />
+
+                <Button
+                    android:id="@+id/roomsMinus"
+                    android:layout_width="48dp"
+                    android:layout_height="wrap_content"
+                    android:text="−" />
+
+                <TextView
+                    android:id="@+id/roomsValue"
+                    android:layout_width="36dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:text="1"
+                    android:textColor="@color/paper" />
+
+                <Button
+                    android:id="@+id/roomsPlus"
+                    android:layout_width="48dp"
+                    android:layout_height="wrap_content"
+                    android:text="+" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/childAges"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="@string/child_ages_hint"
+                android:inputType="text"
+                android:textColor="@color/paper"
+                android:textColorHint="#CCF4EFE4"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/areaFull"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/area_full" />
+
+                <Button
+                    android:id="@+id/areaPeriphery"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/area_periphery" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/periphery_note"
+                android:textColor="@color/paper" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <CheckBox
+                    android:id="@+id/stayHotel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="@string/stay_hotel"
+                    android:textColor="@color/paper" />
+
+                <CheckBox
+                    android:id="@+id/stayGuesthouse"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="@string/stay_guesthouse"
+                    android:textColor="@color/paper" />
+
+                <CheckBox
+                    android:id="@+id/stayApartment"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="@string/stay_apartment"
+                    android:textColor="@color/paper" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <CheckBox
+                    android:id="@+id/stayHostel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="@string/stay_hostel"
+                    android:textColor="@color/paper" />
+
+                <CheckBox
+                    android:id="@+id/stayChalet"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="@string/stay_chalet"
+                    android:textColor="@color/paper" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/stayKeyword"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="@string/stay_keyword_hint"
+                android:inputType="text"
+                android:textColor="@color/paper"
+                android:textColorHint="#CCF4EFE4" />
+
+            <Spinner
+                android:id="@+id/staySort"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <CheckBox android:id="@+id/facilityWifi" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Wi-Fi" android:textColor="@color/paper" />
+            <CheckBox android:id="@+id/facilityParking" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Parking" android:textColor="@color/paper" />
+            <CheckBox android:id="@+id/facilityPets" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Pets allowed" android:textColor="@color/paper" />
+            <CheckBox android:id="@+id/facilityPool" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Pool" android:textColor="@color/paper" />
+            <CheckBox android:id="@+id/facilityRestaurant" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Breakfast / restaurant" android:textColor="@color/paper" />
+            <CheckBox android:id="@+id/facilityAc" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Air conditioning" android:textColor="@color/paper" />
+            <CheckBox android:id="@+id/facilityWheelchair" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Wheelchair accessible" android:textColor="@color/paper" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/facility_note"
+                android:textColor="@color/paper" />
+
+            <Button
+                android:id="@+id/searchStaysButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/search_stays" />
+
+            <LinearLayout
+                android:id="@+id/stayAreaLinks"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <Button
+                    android:id="@+id/stayBookingArea"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/stay_booking_area" />
+
+                <Button
+                    android:id="@+id/stayAirbnbArea"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/stay_airbnb_area" />
+
+                <Button
+                    android:id="@+id/stayGoogleArea"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/stay_google_area" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/stayStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingVertical="8dp"
+                android:textColor="@color/paper" />
+
+            <fragment
+                android:id="@+id/stayMap"
+                android:name="com.google.android.gms.maps.SupportMapFragment"
+                android:layout_width="match_parent"
+                android:layout_height="240dp" />
+
+            <LinearLayout
+                android:id="@+id/stayCards"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingTop="8dp" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>
